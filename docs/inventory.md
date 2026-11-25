@@ -81,17 +81,13 @@ Inventory ingest caps the body at 2 MiB. A supplied `Content-Length` must
 contain ASCII decimal digits and fit the byte limit, or ingest returns 413.
 If the received length differs from an admitted declaration, ingest returns
 400 before decoding or storing the report. Without a declaration the read is
-still bounded by the same byte limit. Before building a report object, a
-streaming JSON event pass rejects more than 100000 elements (containers,
-scalar values and object keys, including duplicate keys) or nesting deeper than
-16 levels. Budget failures return 400; byte failures return 413. The base report
-fixture is 429 bytes, and a 10000-package variant is 490380 bytes. Large
-producers must reduce report content to these limits. The element budget includes the optional one-event array wrapper; that framing
-level does not reduce the report's 16-level nesting allowance. Items share the
-100000-event budget across categories: roughly 33000 one-field, just under 20000 two-field,
-or 14000 three-field objects fit, with fewer when other categories or nested
-metadata consume events. Byte size may impose a lower ceiling. Reports must be
-UTF-8 without a BOM; empty bodies and unparseable numeric tokens return 400.
+still bounded by the same byte limit, so the byte cap also bounds decoding;
+byte failures return 413. The decoded report may nest at most 16 levels (an
+optional one-element Vector array wrapper is removed first and does not count);
+deeper reports, duplicate object members, empty bodies and other undecodable
+JSON return 400. The base report fixture is 429 bytes, and a 10000-package
+variant is 490380 bytes. Large producers must reduce report content to the
+byte limit.
 The private reverse proxy must enforce a matching body/request-rate limit before
 public use.
 
@@ -126,8 +122,8 @@ categories and coverage gaps stay visible, not inferred as fully inventoried.
 Partial application
 probes still mark the entire applications category failed. Producers may attach
 `partial_items` only to an `applications` category with `status: error` and empty
-`items`. This optional list of objects shares the whole-report element, nesting and
-byte budgets with ordinary items. It contains individual probe results,
+`items`. This optional list of objects shares the whole-report nesting and
+byte limits with ordinary items. It contains individual probe results,
 including their errors and coverage gaps. The private detail page labels these
 latest-attempt results incomplete and keeps the last successful observation
 separate. Partial evidence does not clear category-error alerts. The preview shows

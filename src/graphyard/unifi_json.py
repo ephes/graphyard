@@ -1,11 +1,8 @@
 """Admission of controller evidence before collection or tag expansion."""
 
-from decimal import Decimal
-import io
 import json
+import re
 import sys
-
-import ijson
 
 
 # Sized for real multi-device sites: a large switch record (48+ port_table
@@ -15,7 +12,13 @@ MAX_NODES = 1_000_000
 MAX_DEPTH = 32
 MAX_ARRAY_ITEMS = 4096
 MAX_TAG_CHARS = 256
-STREAMING_JSON = ijson.get_backend("python")
+TAG_KEYS = frozenset({"name", "mac", "speed", "rc"})
+_WHITESPACE = re.compile(r"[ \t\n\r]*")
+_TOKEN = re.compile(
+    r'[ \t\n\r]*(?:("(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")'
+    r"|(-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|true|false|null)"
+    r"|([\[\]{}:,]))"
+)
 REFUSED = "UniFi evidence refused"
 
 
@@ -72,47 +75,74 @@ def _decoder_error(text):
         raise json.JSONDecodeError("Nesting too deep", text, 0) from None
 
 
-def _rendered(value):
-    # json.loads renders non-integer numbers as floats, not exact decimals.
-    return str(float(value)) if isinstance(value, Decimal) else str(value)
-
-
-def _admit(events):
-    # Containers and member names count as nodes. Keep only one bounded stack
-    # of keys/counts; no device/port lists are constructed by this pass.
+def _is_json_without_recursion(text):
+    """Iterative RFC 8259 syntax check for documents too deep for json.loads."""
     stack = []
-    nodes = 0
-    for event, value in events:
-        if event in ("end_map", "end_array"):
+    state = "value"
+    pos = 0
+    while match := _TOKEN.match(text, pos):
+        pos = match.end()
+        string, scalar, punct = match.groups()
+        if string is not None and state in ("key", "key_or_close"):
+            state = "colon"
+        elif (string is not None or scalar is not None) and state in (
+            "value",
+            "value_or_close",
+        ):
+            state = "after"
+        elif punct in ("[", "{") and state in ("value", "value_or_close"):
+            stack.append(punct)
+            state = "value_or_close" if punct == "[" else "key_or_close"
+        elif (
+            punct in ("]", "}")
+            and stack
+            and stack[-1] == ("[" if punct == "]" else "{")
+            and state in ("after", "value_or_close" if punct == "]" else "key_or_close")
+        ):
             stack.pop()
-            continue
-        nodes += 1
-        if nodes > MAX_NODES or len(stack) > MAX_DEPTH:
+            state = "after"
+        elif punct == "," and state == "after" and stack:
+            state = "value" if stack[-1] == "[" else "key"
+        elif punct == ":" and state == "colon":
+            state = "value"
+        else:
+            return False
+    return (
+        state == "after"
+        and not stack
+        and _WHITESPACE.match(text, pos).end() == len(text)
+    )
+
+
+def _refuse_constant(name):
+    # NaN/Infinity are unparseable here, as in the Rust collector.
+    raise json.JSONDecodeError("Non-standard JSON constant", name, 0)
+
+
+def _admit(payload):
+    # Containers, member names and values count as nodes; the root container
+    # is level one. Every refusal has the same outcome, so order is irrelevant.
+    nodes = 0
+    pending = [(payload, 1)]
+    while pending:
+        value, level = pending.pop()
+        nodes += 1 + (len(value) if isinstance(value, dict) else 0)
+        if nodes > MAX_NODES:
             raise UnifiEvidenceError("UniFi JSON work limit")
-        if event == "map_key":
-            keys, _, _ = stack[-1]
-            if value in keys:
-                raise UnifiEvidenceError("UniFi duplicate JSON member")
-            keys.add(value)
-            stack[-1][2] = value
+        if not isinstance(value, (dict, list)):
             continue
-        if stack:
-            keys, count, key = stack[-1]
-            if keys is None:
-                stack[-1][1] = count + 1
-                if count >= MAX_ARRAY_ITEMS:
-                    raise UnifiEvidenceError("UniFi array limit")
-            elif key in {"name", "mac", "speed", "rc"}:
-                if (
-                    event in ("start_map", "start_array")
-                    or len(_rendered(value)) > MAX_TAG_CHARS
-                ):
-                    raise UnifiEvidenceError("UniFi scalar metadata required")
-        if event in ("start_map", "start_array"):
-            # Root container is level one in both implementations.
-            if len(stack) >= MAX_DEPTH:
-                raise UnifiEvidenceError("UniFi JSON depth limit")
-            stack.append([set() if event == "start_map" else None, 0, None])
+        if level > MAX_DEPTH:
+            raise UnifiEvidenceError("UniFi JSON depth limit")
+        if isinstance(value, list):
+            if len(value) > MAX_ARRAY_ITEMS:
+                raise UnifiEvidenceError("UniFi array limit")
+            pending.extend((item, level + 1) for item in value)
+            continue
+        for key in TAG_KEYS.intersection(value):
+            item = value[key]
+            if isinstance(item, (dict, list)) or len(str(item)) > MAX_TAG_CHARS:
+                raise UnifiEvidenceError("UniFi scalar metadata required")
+        pending.extend((item, level + 1) for item in value.values())
 
 
 def decode_unifi_json(body):
@@ -123,21 +153,26 @@ def decode_unifi_json(body):
     if int_digit_limit_exceeded(text):
         _decoder_error(text)
         raise ValueError("Exceeds the limit for integer string conversion")
+    duplicate = False
+
+    def members(pairs):
+        nonlocal duplicate
+        result = dict(pairs)
+        # Only flag here: a later syntax error must still win over the refusal.
+        duplicate = duplicate or len(result) != len(pairs)
+        return result
+
     try:
-        events = STREAMING_JSON.basic_parse(io.BytesIO(text.encode("utf-8")))
-        try:
-            _admit(events)
-        except UnifiEvidenceError:
-            # Finish the syntax check without building anything, so a later
-            # syntax error is reported as unparseable instead of refused.
-            for _ in events:
-                pass
-            raise
-    except (ijson.JSONError, ArithmeticError):
-        # Syntax and number failures in the streaming pass already classify
-        # this body as unparseable. A full decode could build containers that
-        # the admission pass has not checked (for example after a huge exponent).
-        raise json.JSONDecodeError(
-            "Invalid or unsupported UniFi JSON", text, 0
-        ) from None
-    return json.loads(text)
+        payload = json.loads(
+            text, object_pairs_hook=members, parse_constant=_refuse_constant
+        )
+    except RecursionError:
+        # Valid JSON this deep is far beyond MAX_DEPTH: refused, as before
+        # and in Rust; a syntax error anywhere keeps it unparseable.
+        if _is_json_without_recursion(text):
+            raise UnifiEvidenceError("UniFi JSON depth limit") from None
+        raise json.JSONDecodeError("Nesting too deep", text, 0) from None
+    if duplicate:
+        raise UnifiEvidenceError("UniFi duplicate JSON member")
+    _admit(payload)
+    return payload

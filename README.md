@@ -414,12 +414,8 @@ just manage apply_metric_collection_specs --file /etc/graphyard/metric-collectio
 Files are opened once without blocking and must resolve to a regular file;
 symlinks to regular files remain supported. Both declared size and actual reads
 are capped at 2 MiB (an exact-limit valid file is accepted); parsed JSON paths
-may traverse at most 64 edges from the document root. Before materializing any
-JSON lists or objects, a streaming pass admits at most 100,000 nodes (object
-members count once for their key and once for their value; containers count as
-values) and 1,000 definitions in the root or `metric_collection_specs` list.
-These whole-document budgets include ignored fields and nested config values;
-exact limits are accepted. JSON extensions such as NaN/Infinity are refused.
+may traverse at most 64 edges from the document root. JSON extensions such as
+NaN/Infinity are refused.
 Unreadable, nonregular, oversized, invalid UTF-8/JSON or decoder-depth-exhausting
 inputs fail before any database query, with a bounded command error naming the
 path and omitting content.
@@ -1356,7 +1352,8 @@ UniFi login and device JSON rejects duplicate members at every depth (including
 escaped equivalent keys). Ambiguity and expansion refusals abort authentication,
 including auto mode, rather than accepting the legacy empty/non-JSON 2xx fallback.
 Before selection, both runtimes admit at most 1,000,000 nodes (containers, member
-names and values), 32 container levels and 4,096 items in **each** array, including
+names and values), 32 container levels and 4,096 items in **each** array (Python
+checks the decoded document; the byte budget below bounds decoding), including
 ignored arrays, device lists and port tables. Exact limits are accepted. A large
 switch record with a full 48-port `port_table` is roughly 6,000-7,000 nodes, so
 sites with well over a hundred such devices fit. Response `name`, `mac`, `speed`
@@ -1374,10 +1371,12 @@ or `UnicodeDecodeError`), even though Python's `json.loads` accepts them.
 
 The Python digit pre-scan counts digits as it advances through each numeric
 candidate without copying it. Decimal and exponent forms are exempt from the
-integer digit limit, and quoted text is skipped. After the digit check, a
-streaming syntax error or an unsupported number (such as an exponent outside
-the streaming decoder's range) is reported as `JSONDecodeError` without building
-the response object graph.
+integer digit limit, and quoted text is skipped. After the digit check, Python
+decodes the body with the standard library `json` module before admission, so a
+syntax error anywhere in the body is reported as `JSONDecodeError` ahead of any
+refusal; exponents beyond the float range decode to infinity as in `json.loads`.
+A document nested too deeply for `json.loads` gets an iterative syntax check
+instead: valid ones are refused (depth limit), invalid ones stay unparseable.
 
 Both Python and Rust UniFi collectors apply `max_body_bytes` (default 10 MiB)
 to the sum of all login attempts, redirect bodies and device responses.

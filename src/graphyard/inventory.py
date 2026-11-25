@@ -5,13 +5,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import io
 import json
 import logging
 from datetime import datetime, timedelta
 from uuid import UUID
-
-import ijson
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -39,10 +36,7 @@ from .models import (
 logger = logging.getLogger(__name__)
 CATEGORIES = ("packages", "units", "containers", "applications")
 MAX_BYTES = 2 * 1024 * 1024
-MAX_ELEMENTS = 100000
 MAX_DEPTH = 16
-# The C backend crashes on integer callback failures; use the public Python backend.
-STREAMING_JSON = ijson.get_backend("python")
 
 
 def _unique_object(pairs):
@@ -55,29 +49,6 @@ def _unique_object(pairs):
 
 
 def decode_report(body):
-    # Stream events first: no lists/dicts are materialized until both budgets
-    # pass. Object keys count too, including duplicates rejected by the decoder.
-    depth = 0
-    elements = 0
-    wire_max_depth = MAX_DEPTH
-    try:
-        for event, _ in STREAMING_JSON.basic_parse(io.BytesIO(body)):
-            if elements == 0 and event == "start_array":
-                # Vector adds one framing level; validate the unwrapped report.
-                wire_max_depth += 1
-            if event in ("end_map", "end_array"):
-                depth -= 1
-                continue
-            elements += 1
-            if elements > MAX_ELEMENTS:
-                raise ValueError("report element limit")
-            if depth > wire_max_depth:
-                raise ValueError("report nesting limit")
-            if event in ("start_map", "start_array"):
-                depth += 1
-    except (ijson.JSONError, ArithmeticError):
-        # Decimal rejects exponents outside its supported range.
-        raise ValueError("invalid inventory JSON") from None
     return json.loads(body, object_pairs_hook=_unique_object)
 
 

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Drop the `ijson` dependency. Inventory ingest and spec imports decode with the
+  standard library `json` module; the 2 MiB byte caps, the 16-level report and
+  64-edge spec nesting limits, duplicate-member and NaN/Infinity refusals stay,
+  while the streaming element/node and 1,000-definition budgets are removed.
+  Inventory reports in UTF-16/32 or with a UTF-8 BOM are decoded like any other
+  JSON. Python UniFi evidence admission now checks the same node, depth, array,
+  duplicate-member and tag limits on the decoded document; documents too deep
+  for `json.loads` get an iterative syntax check before the depth refusal.
+
 - Rust agent (`agent-rs/`): version 0.4.5, released as `agent-rs-v0.4.5`
   (built and published locally by `agent-rs/scripts/local_release.py`). It
   carries the Rust agent fixes merged since `agent-rs-v0.4.4` (entries below):

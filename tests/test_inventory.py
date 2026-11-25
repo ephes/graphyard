@@ -206,17 +206,15 @@ def test_invalid_partial_application_evidence_rejected(
     assert not InventorySnapshot.objects.exists()
 
 
-@pytest.mark.parametrize("case", ["count", "depth"])
-def test_partial_evidence_shares_request_limits(client, enrolled, case):
+def test_partial_evidence_shares_request_limits(client, enrolled):
     data = report()
     value = {"leaf": "bounded"}
     for _ in range(20):
         value = {"nested": value}
-    partial = [{}] * 100001 if case == "count" else [value]
     data["categories"]["applications"] = {
         "status": "error",
         "items": [],
-        "partial_items": partial,
+        "partial_items": [value],
     }
     assert send(client, enrolled, data).status_code == 400
     assert not InventorySnapshot.objects.exists()
@@ -266,7 +264,7 @@ def test_partial_coverage_preview_is_bounded_for_untrusted_shapes(
         "items": [],
         "partial_items": [{"id": "app", "items": {"coverage": coverage}}] * 50,
     }
-    # Keep hostile preview shapes within the ingest byte and element budgets.
+    # Keep hostile preview shapes within the ingest byte budget.
     assert send(client, enrolled, data).status_code == 200
     client.force_login(django_user_model.objects.create_user(username="shape-reader"))
     html = client.get(reverse("graphyard:inventory_detail", args=["studio"])).content
@@ -1657,58 +1655,6 @@ def test_uuid_spelling_retries_preserve_identity(client, enrolled, spelling, leg
         assert after.report["snapshot_id"] == str(identity)
 
 
-def test_inventory_element_budget_stops_before_materialization(
-    client, enrolled, monkeypatch
-):
-    from graphyard import inventory
-
-    real_parse = inventory.STREAMING_JSON.basic_parse
-    events = []
-
-    def counted(*args, **kwargs):
-        for event in real_parse(*args, **kwargs):
-            events.append(event[0])
-            yield event
-
-    monkeypatch.setattr(inventory.STREAMING_JSON, "basic_parse", counted)
-    monkeypatch.setattr(
-        inventory.json,
-        "loads",
-        lambda *a, **kw: pytest.fail("oversized report materialized"),
-    )
-    # Almost 2 MiB, many tiny arrays: reject before decoding the whole body.
-    body = b"[" + b"[]," * ((inventory.MAX_BYTES - 2) // 3 - 1) + b"[]]"
-    assert send(client, enrolled, body).status_code == 400
-    assert len(events) <= inventory.MAX_ELEMENTS * 2 + 1
-    assert len(events) < len(body) // 2
-    assert not InventorySnapshot.objects.exists()
-
-
-def test_inventory_nesting_budget_precedes_materialization(
-    client, enrolled, monkeypatch
-):
-    from graphyard import inventory
-
-    monkeypatch.setattr(
-        inventory.json,
-        "loads",
-        lambda *a, **kw: pytest.fail("deep report materialized"),
-    )
-    assert send(client, enrolled, b"[" * 100 + b"0" + b"]" * 100).status_code == 400
-
-
-def test_inventory_event_boundaries(monkeypatch):
-    from graphyard import inventory
-
-    monkeypatch.setattr(inventory, "MAX_ELEMENTS", 3)
-    assert inventory.decode_report(b"[1,2]") == [1, 2]
-    with pytest.raises(ValueError, match="element limit"):
-        inventory.decode_report(b"[1,2,3]")
-    # Count keys even if normal JSON decoding would discard duplicates.
-    with pytest.raises(ValueError, match="element limit"):
-        inventory.decode_report(b'{"a":1,"a":2}')
-
-
 def test_inventory_representative_fixture_size():
     from graphyard import inventory
 
@@ -1725,24 +1671,12 @@ def test_inventory_reduced_body_cap(client, enrolled):
     assert send(client, enrolled, b" " * (2 * 1024 * 1024 + 1)).status_code == 413
 
 
-def test_inventory_depth_boundaries(monkeypatch):
-    from graphyard import inventory
-
-    monkeypatch.setattr(inventory, "MAX_DEPTH", 1)
-    assert inventory.decode_report(b"[[]]") == [[]]
-    with pytest.raises(ValueError, match="nesting limit"):
-        inventory.decode_report(b"[[[[]]]]")
-
-
 @pytest.mark.parametrize(
     "value",
     [
         b"1e1000000000000000000",
         b"1" * 5000,
         b"",
-        b"\xef\xbb\xbf{}",
-        "{}".encode("utf-16"),
-        "{}".encode("utf-32"),
     ],
 )
 def test_inventory_decoder_failures_return_400(client, enrolled, value):
@@ -1769,20 +1703,6 @@ def test_inventory_report_depth_matches_wrapped_report(
         nested = {"child": nested}
     data["categories"]["packages"]["items"] = [nested]
     assert send(client, enrolled, [data] if wrapped else data).status_code == expected
-
-
-def test_inventory_object_root_depth_precedes_materialization(monkeypatch):
-    from graphyard import inventory
-
-    monkeypatch.setattr(inventory, "MAX_DEPTH", 2)
-    assert inventory.decode_report(b'{"a":{"b":1}}') == {"a": {"b": 1}}
-    monkeypatch.setattr(
-        inventory.json,
-        "loads",
-        lambda *a, **kw: pytest.fail("deep object materialized"),
-    )
-    with pytest.raises(ValueError, match="nesting limit"):
-        inventory.decode_report(b'{"a":{"b":{"c":1}}}')
 
 
 @pytest.mark.parametrize("reverse_order", [False, True])

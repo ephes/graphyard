@@ -2,12 +2,12 @@
 
 import sys
 import tracemalloc
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import httpx
 import pytest
 
-from graphyard import services, unifi_json
+from graphyard import services
 from graphyard.models import MetricCollectionSpec
 from graphyard.unifi_json import MAX_ARRAY_ITEMS, MAX_NODES, int_digit_limit_exceeded
 
@@ -228,31 +228,6 @@ def test_device_digit_limit_is_a_decoder_error(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "force_arithmetic_error", [False, True], ids=["exponent", "arithmetic"]
-)
-def test_streaming_number_failure_does_not_decode_full_body(
-    monkeypatch, force_arithmetic_error
-):
-    if force_arithmetic_error:
-
-        def failed_parse(*args, **kwargs):
-            yield "start_array", None
-            raise ArithmeticError("synthetic streaming number failure")
-
-        monkeypatch.setattr(unifi_json.STREAMING_JSON, "basic_parse", failed_parse)
-
-    # The exponent fits json.loads (as infinity) but not ijson's Decimal.
-    body = b"[1e" + b"9" * 30 + b",[" + b"{}," * MAX_ARRAY_ITEMS + b"{}]]"
-    with patch.object(
-        unifi_json.json,
-        "loads",
-        side_effect=AssertionError("full decode of refused body"),
-    ):
-        with pytest.raises(unifi_json.json.JSONDecodeError):
-            unifi_json.decode_unifi_json(body)
-
-
-@pytest.mark.parametrize(
     "body,message",
     [
         (b"<html>", "collector failure: JSONDecodeError"),
@@ -292,3 +267,32 @@ def test_non_standard_login_bodies_are_unparseable_like_rust(monkeypatch, login)
     result, write, _, requests = collect(monkeypatch, login=login, device=VALID)
     assert result[:3] == ("ok", 2, 0)
     assert requests == ["/api/login", "/api/s/default/stat/device"]
+
+
+DEEP = 10000
+
+
+@pytest.mark.parametrize(
+    "inner,refused",
+    [
+        (b"", True),
+        (b'{"a":"]\\"\\u00e9","b":[true,false,null,-0.5e-3]}', True),
+        (b'{"name":1,"name":2}', True),
+        (b"1.e5", False),
+        (b"01", False),
+        (b"NaN", False),
+        (b'"\x01"', False),
+        (b'{"a":1,}', False),
+        (b"1 2", False),
+    ],
+)
+def test_too_deep_for_json_loads_keeps_syntax_before_refusal(inner, refused):
+    from graphyard import unifi_json
+
+    body = b"[" * DEEP + inner + b"]" * DEEP
+    expected = (
+        unifi_json.UnifiEvidenceError if refused else unifi_json.json.JSONDecodeError
+    )
+    with pytest.raises(expected) as error:
+        unifi_json.decode_unifi_json(body)
+    assert isinstance(error.value, unifi_json.UnifiEvidenceError) is refused

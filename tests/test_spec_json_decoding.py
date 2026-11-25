@@ -57,6 +57,14 @@ def test_duplicate_members_refuse_before_reads_or_mutation(
     assert list(MetricCollectionSpec.objects.values()) == before
 
 
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_non_json_constants_are_refused(tmp_path, constant):
+    path = tmp_path / "synthetic.json"
+    path.write_text('{"ignored":' + constant + "}")
+    with pytest.raises(CommandError, match="Invalid JSON"):
+        call_command("apply_metric_collection_specs", file=str(path))
+
+
 @pytest.mark.parametrize("field", ['"ignored":', '"config":{"nested":'])
 def test_integer_digit_limit_is_a_controlled_error_before_database(tmp_path, field):
     path = tmp_path / "synthetic.json"
