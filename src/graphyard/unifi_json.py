@@ -14,10 +14,8 @@ MAX_ARRAY_ITEMS = 4096
 MAX_TAG_CHARS = 256
 TAG_KEYS = frozenset({"name", "mac", "speed", "rc"})
 _WHITESPACE = re.compile(r"[ \t\n\r]*")
-_TOKEN = re.compile(
-    r'[ \t\n\r]*(?:("(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")'
-    r"|(-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|true|false|null)"
-    r"|([\[\]{}:,]))"
+_SCALAR = re.compile(
+    r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|true|false|null"
 )
 REFUSED = "UniFi evidence refused"
 
@@ -79,39 +77,48 @@ def _is_json_without_recursion(text):
     """Iterative RFC 8259 syntax check for documents too deep for json.loads."""
     stack = []
     state = "value"
-    pos = 0
-    while match := _TOKEN.match(text, pos):
-        pos = match.end()
-        string, scalar, punct = match.groups()
-        if string is not None and state in ("key", "key_or_close"):
+    pos = _WHITESPACE.match(text).end()
+    while pos < len(text):
+        char = text[pos]
+        string = scalar = False
+        if char == '"':
+            try:
+                pos = json.decoder.scanstring(text, pos + 1)[1]
+            except json.JSONDecodeError:
+                return False
+            string = True
+        elif char in "[]{}:,":
+            pos += 1
+        elif match := _SCALAR.match(text, pos):
+            pos = match.end()
+            scalar = True
+        else:
+            return False
+        if string and state in ("key", "key_or_close"):
             state = "colon"
-        elif (string is not None or scalar is not None) and state in (
-            "value",
-            "value_or_close",
-        ):
+        elif (string or scalar) and state in ("value", "value_or_close"):
             state = "after"
-        elif punct in ("[", "{") and state in ("value", "value_or_close"):
-            stack.append(punct)
-            state = "value_or_close" if punct == "[" else "key_or_close"
+        elif string or scalar:
+            return False
+        elif char in "[{" and state in ("value", "value_or_close"):
+            stack.append(char)
+            state = "value_or_close" if char == "[" else "key_or_close"
         elif (
-            punct in ("]", "}")
+            char in "]}"
             and stack
-            and stack[-1] == ("[" if punct == "]" else "{")
-            and state in ("after", "value_or_close" if punct == "]" else "key_or_close")
+            and stack[-1] == ("[" if char == "]" else "{")
+            and state in ("after", "value_or_close" if char == "]" else "key_or_close")
         ):
             stack.pop()
             state = "after"
-        elif punct == "," and state == "after" and stack:
+        elif char == "," and state == "after" and stack:
             state = "value" if stack[-1] == "[" else "key"
-        elif punct == ":" and state == "colon":
+        elif char == ":" and state == "colon":
             state = "value"
         else:
             return False
-    return (
-        state == "after"
-        and not stack
-        and _WHITESPACE.match(text, pos).end() == len(text)
-    )
+        pos = _WHITESPACE.match(text, pos).end()
+    return state == "after" and not stack
 
 
 def _refuse_constant(name):

@@ -414,8 +414,10 @@ just manage apply_metric_collection_specs --file /etc/graphyard/metric-collectio
 Files are opened once without blocking and must resolve to a regular file;
 symlinks to regular files remain supported. Both declared size and actual reads
 are capped at 2 MiB (an exact-limit valid file is accepted); parsed JSON paths
-may traverse at most 64 edges from the document root. JSON extensions such as
-NaN/Infinity are refused.
+may traverse at most 64 edges from the document root, and the root or
+`metric_collection_specs` list may hold at most 1,000 definitions. JSON
+extensions such as NaN/Infinity and numbers that overflow to infinity are
+refused.
 Unreadable, nonregular, oversized, invalid UTF-8/JSON or decoder-depth-exhausting
 inputs fail before any database query, with a bounded command error naming the
 path and omitting content.

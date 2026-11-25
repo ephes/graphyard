@@ -57,11 +57,28 @@ def test_duplicate_members_refuse_before_reads_or_mutation(
     assert list(MetricCollectionSpec.objects.values()) == before
 
 
-@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
-def test_non_json_constants_are_refused(tmp_path, constant):
+@pytest.mark.parametrize(
+    "constant", ["NaN", "Infinity", "-Infinity", "1e400", "-1e400"]
+)
+def test_non_finite_numbers_are_refused(tmp_path, constant):
     path = tmp_path / "synthetic.json"
     path.write_text('{"ignored":' + constant + "}")
     with pytest.raises(CommandError, match="Invalid JSON"):
+        call_command("apply_metric_collection_specs", file=str(path))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_definition_limit_refuses_before_database(
+    tmp_path, django_assert_num_queries, wrapped
+):
+    specs = "[" + ",".join(["{}"] * (command.MAX_SPEC_FILE_SPECS + 1)) + "]"
+    path = tmp_path / "synthetic.json"
+    path.write_text('{"metric_collection_specs":' + specs + "}" if wrapped else specs)
+    with (
+        django_assert_num_queries(0),
+        pytest.raises(CommandError, match="definition limit"),
+    ):
         call_command("apply_metric_collection_specs", file=str(path))
 
 

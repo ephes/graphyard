@@ -4,8 +4,9 @@
 
 - Drop the `ijson` dependency. Inventory ingest and spec imports decode with the
   standard library `json` module; the 2 MiB byte caps, the 16-level report and
-  64-edge spec nesting limits, duplicate-member and NaN/Infinity refusals stay,
-  while the streaming element/node and 1,000-definition budgets are removed.
+  64-edge spec nesting limits, the 1,000-definition spec limit (now checked on
+  the decoded list) and duplicate-member and non-finite number refusals stay,
+  while the streaming element/node budgets are removed.
   Inventory reports in UTF-16/32 or with a UTF-8 BOM are decoded like any other
   JSON. Python UniFi evidence admission now checks the same node, depth, array,
   duplicate-member and tag limits on the decoded document; documents too deep

@@ -296,3 +296,18 @@ def test_too_deep_for_json_loads_keeps_syntax_before_refusal(inner, refused):
     with pytest.raises(expected) as error:
         unifi_json.decode_unifi_json(body)
     assert isinstance(error.value, unifi_json.UnifiEvidenceError) is refused
+
+
+def test_too_deep_fallback_has_bounded_temporary_allocation():
+    from graphyard import unifi_json
+
+    body = b"[" * DEEP + b'"' + b"x" * 1_000_000 + b'"' + b"]" * DEEP
+    tracemalloc.start()
+    try:
+        with pytest.raises(unifi_json.UnifiEvidenceError):
+            unifi_json.decode_unifi_json(body)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # Body text plus one decoded string copy; no per-character parser state.
+    assert peak < 8 * 1024 * 1024

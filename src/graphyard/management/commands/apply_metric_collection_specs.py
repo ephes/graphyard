@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import stat
@@ -17,6 +18,8 @@ from graphyard.models import MetricCollectionSpec, MetricCollectionSpecType
 
 MAX_SPEC_FILE_BYTES = 2 * 1024 * 1024
 MAX_SPEC_FILE_DEPTH = 64
+# Keeps the name lookup below SQLite's bound-parameter limit.
+MAX_SPEC_FILE_SPECS = 1_000
 DEFINITION_FIELDS = ("enabled", "spec_type", "interval_seconds", "config")
 APPLY_CONFLICT = "Spec application conflicted; retry the command"
 
@@ -71,6 +74,13 @@ def _refuse_constant(name: str) -> None:
     raise ValueError("non-JSON constant")
 
 
+def _finite_float(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("non-finite JSON number")
+    return value
+
+
 def _unique_spec_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for position, (key, value) in enumerate(pairs, start=1):
@@ -103,6 +113,7 @@ def _load_specs_file(path: Path) -> list[dict[str, Any]]:
             content,
             object_pairs_hook=_unique_spec_object,
             parse_constant=_refuse_constant,
+            parse_float=_finite_float,
         )
     except json.JSONDecodeError as err:
         raise CommandError(
@@ -139,6 +150,10 @@ def _load_specs_file(path: Path) -> list[dict[str, Any]]:
         raise CommandError(
             "Spec file must contain a JSON list or an object with a "
             "'metric_collection_specs' list"
+        )
+    if len(raw_specs) > MAX_SPEC_FILE_SPECS:
+        raise CommandError(
+            f"Spec definition limit exceeds {MAX_SPEC_FILE_SPECS} in {path}"
         )
 
     normalized_specs: list[dict[str, Any]] = []
