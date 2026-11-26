@@ -283,9 +283,9 @@ class Command(BaseCommand):
 
         try:
             with transaction.atomic(using=database):
+                # All rows, not ``name__in``: up to MAX_SPEC_FILE_SPECS names would
+                # exceed SQLite's 999 bind parameters before 3.32.
                 candidates = spec_rows.all()
-                if not prune:
-                    candidates = candidates.filter(name__in=desired_names)
                 # Capture definitions once. Prune only rows present in this snapshot;
                 # concurrent inserts are left for the next explicit reconciliation.
                 existing = {spec.name: spec for spec in candidates}

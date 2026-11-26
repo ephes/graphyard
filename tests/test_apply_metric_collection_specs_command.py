@@ -534,3 +534,47 @@ def test_spec_file_read_errors_leave_rows_unchanged(tmp_path, monkeypatch, failu
         assert calls == [path]
     assert list(MetricCollectionSpec.objects.values()) == before
     assert MetricCollectionSpec.objects.get(pk=spec.pk).next_run_time == 123
+
+
+@pytest.mark.django_db
+def test_apply_metric_collection_specs_accepts_the_limit_under_a_999_bind_limit(
+    tmp_path,
+):
+    import sqlite3
+
+    from django.db import connection
+
+    from graphyard.management.commands import apply_metric_collection_specs as command
+
+    if connection.vendor != "sqlite":
+        pytest.skip("SQLite bind limit")
+    connection.ensure_connection()
+    raw = connection.connection
+    previous = raw.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+    try:
+        specs = [
+            {
+                "name": f"Synthetic Probe {index:04d}",
+                "enabled": True,
+                "spec_type": MetricCollectionSpecType.HTTP_PAGE_PROBE,
+                "interval_seconds": 300,
+                "config": {
+                    "url": f"https://example.org/{index}",
+                    "subject_id": f"synthetic_{index}",
+                    "collector_host": "macmini",
+                },
+            }
+            for index in range(command.MAX_SPEC_FILE_SPECS)
+        ]
+        spec_file = _write_specs_file(tmp_path, specs)
+        call_command(
+            "apply_metric_collection_specs", "--file", spec_file, stdout=io.StringIO()
+        )
+        stdout = io.StringIO()
+        call_command(
+            "apply_metric_collection_specs", "--file", spec_file, stdout=stdout
+        )
+    finally:
+        raw.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, previous)
+    assert MetricCollectionSpec.objects.count() == command.MAX_SPEC_FILE_SPECS
+    assert f"unchanged={command.MAX_SPEC_FILE_SPECS}" in stdout.getvalue()

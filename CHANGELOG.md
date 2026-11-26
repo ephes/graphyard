@@ -11,6 +11,9 @@
   JSON. Python UniFi evidence admission now checks the same node, depth, array,
   duplicate-member and tag limits on the decoded document; documents too deep
   for `json.loads` get an iterative syntax check before the depth refusal.
+  `apply_metric_collection_specs` no longer binds every desired name in one
+  query, so the full 1,000 definitions also apply on SQLite before 3.32
+  (999 bind parameters).
 
 - Rust agent (`agent-rs/`): version 0.4.5, released as `agent-rs-v0.4.5`
   (built and published locally by `agent-rs/scripts/local_release.py`). It
