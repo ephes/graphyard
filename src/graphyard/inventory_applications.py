@@ -26,12 +26,16 @@ def objects(value):
     )
 
 
-def source(category):
+def _report_application(snapshot):
+    return snapshot.report["categories"]["applications"]
+
+
+def source(category, *, report_for=_report_application):
     """Keep failed attempts distinct from historical successful evidence."""
     if category is None or category.latest_attempt is None:
         return None, "missing", []
     attempt = category.latest_attempt
-    observation = attempt.report["categories"]["applications"]
+    observation = report_for(attempt)
     if observation["status"] == "ok":
         return attempt, "successful", observation["items"]
     if observation.get("partial_items"):
@@ -41,48 +45,71 @@ def source(category):
         return (
             success,
             "historical",
-            success.report["categories"]["applications"]["items"],
+            report_for(success)["items"],
         )
     return None, "missing", []
 
 
-def applications(entries):
-    """Flatten the collector's explicit macOS bundle wrapper, retaining provenance."""
+def _bundle_row(bundle, status, error):
+    return {
+        "id": bundle.get("name"),
+        "status": status,
+        "error": error,
+        "items": {"installed_version": bundle.get("version")},
+        "bundle_path": bundle.get("path"),
+        "bundle_build": bundle.get("build"),
+        "kind": "macOS application bundle",
+    }
+
+
+def applications(entries, *, include=lambda identifier: True):
+    """Flatten macOS bundles, constructing rows for the included identifiers."""
     for app in entries:
-        if app.get("id") == "macos-application-bundles" and isinstance(
+        identifier = app.get("id")
+        if identifier == "macos-application-bundles" and isinstance(
             app.get("items"), list
         ):
             bundles = objects(app["items"])
             malformed = len(bundles) != len(app["items"])
             raw_error = app.get("error")
-            invalid_error = raw_error is not None and not isinstance(raw_error, str)
-            wrapper_error = text(raw_error, 256, "")
-            if invalid_error:
+            status = app.get("status")
+            bundle_error = text(raw_error, 256, "")
+            wrapper_error = bundle_error
+            if raw_error is not None and not isinstance(raw_error, str):
                 wrapper_error = "Malformed bundle error; see full report"
             if malformed:
                 wrapper_error += (
                     "; " if wrapper_error else ""
                 ) + "Malformed bundle evidence; see full report"
-            if app.get("status") != "ok" or wrapper_error:
+            if (status != "ok" or wrapper_error) and include(identifier):
                 yield {
-                    "id": "macos-application-bundles",
+                    "id": identifier,
                     "kind": "macOS bundle scan",
-                    "status": app.get("status"),
+                    "status": status,
                     "error": wrapper_error,
                     "items": {},
                 }
             for bundle in bundles:
-                yield {
-                    "id": bundle.get("name"),
-                    "status": app.get("status"),
-                    "error": text(raw_error, 256, ""),
-                    "items": {"installed_version": bundle.get("version")},
-                    "bundle_path": bundle.get("path"),
-                    "bundle_build": bundle.get("build"),
-                    "kind": "macOS application bundle",
-                }
-        else:
+                if include(bundle.get("name")):
+                    yield _bundle_row(bundle, status, bundle_error)
+        elif include(identifier):
             yield app
+
+
+def search(entries, query):
+    """Return matching rows and the unfiltered count in evidence order."""
+    query = query.casefold()
+    total = 0
+
+    def include(identifier):
+        nonlocal total
+        total += 1
+        return not query or (
+            isinstance(identifier, str) and query in identifier.casefold()
+        )
+
+    rows = list(applications(entries, include=include))
+    return rows, total
 
 
 def health_projection(evidence, host_id, observed_at, *, now=None):

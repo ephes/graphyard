@@ -361,8 +361,10 @@ new scan, upstream API request or software upgrade occurs when reading this page
 The view distinguishes installed/running versions, service presence/state, Git
 commit/dirty state and installed Python dependency metadata. macOS bundle entries
 are expanded into individual applications. All named applications are searchable
-by name with 20 entries per page; unnamed entries remain available without a
-search filter. Failed or malformed bundle scans retain an explicit diagnostic row. The query is limited
+by name with 20 entries per page. The search compares names case-insensitively
+before building macOS bundle rows, and the observed total counts entries before
+filtering. Unnamed entries remain available without a search filter. Failed or
+malformed bundle scans retain an explicit diagnostic row. The query is limited
 to 100 characters. Missing fields remain Unknown, Not verified or Not assessed.
 
 When an application attempt fails, partial evidence is labelled incomplete. If
@@ -648,12 +650,12 @@ No database lock spans public-source I/O.
 
 ## Coherent inventory reads
 
-The inventory index and monitoring status batch timestamps, category attempt
-statuses, last-success item counts and latest gaps in the database. This avoids
-transferring and decoding retained report payloads. Detail and application pages
-still materialize full evidence and decode each referenced report once. Historical
-successes remain visible when the newest category failed. Partial evidence does
-not replace successful items.
+The inventory index, monitoring status and application page use database
+projections for timestamps, category attempt statuses, last-success item counts
+and latest gaps. The application page loads the applications category payload
+from its latest attempt and last successful snapshot. Host detail still
+materializes full reports. Historical successes remain visible when the newest
+category failed. Partial evidence does not replace successful items.
 
 All pointer/report reads complete inside a short database snapshot before rendering or
 serialization. SQLite uses the configured `BEGIN IMMEDIATE` transaction, briefly reserving the

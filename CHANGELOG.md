@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Filter macOS application bundles by name before building display rows, keeping
+  observed and matching totals and scan diagnostics.
+
+- Read compact host summaries and only the applications category payloads on
+  inventory application pages, preserving partial and historical evidence.
+
 - Sync staged Rust release files and recovery intent before publication, and
   persist the archive and checksum before retiring recovery data.
 - Stop Rust release pack recovery at the first unexpected directory entry
