@@ -612,6 +612,8 @@ it under the same lock. It restores the previous archive (or removes the new
 one for a first pack) when the new checksum is absent and preserves a complete
 pair. A sync failure can leave a pair visible. Rerun `pack` to settle any
 remaining recovery state before using the output.
+Recovery stops at the first unexpected recovery directory entry and leaves
+the directory and published files untouched.
 Readers should open the pair after `pack` exits successfully, because the final
 names are updated by separate renames.
 

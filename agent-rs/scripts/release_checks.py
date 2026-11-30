@@ -276,12 +276,18 @@ def _recover_pack(pending: Path, archive: Path, checksum: Path, dir_fd: int) -> 
     owned = (staged_archive, staged_checksum, backup, replacement)
     if pending.is_symlink():
         raise CheckError(f"unexpected pack recovery path: {pending}")
+    entries = set()
     try:
-        entries = set(pending.iterdir())
+        with os.scandir(pending) as children:
+            for child in children:
+                path = pending / child.name
+                if path not in owned or path in entries:
+                    raise CheckError(
+                        f"unexpected files in pack recovery directory: {pending}"
+                    )
+                entries.add(path)
     except FileNotFoundError:
         return
-    if entries.difference(owned):
-        raise CheckError(f"unexpected files in pack recovery directory: {pending}")
 
     # Older packs consumed the staged checksum to commit the pair. New packs
     # keep both staged inodes and identify completed publication by inode.

@@ -8,6 +8,7 @@ commit, and the archive must be deterministic with exactly two files.
 
 from __future__ import annotations
 
+import fcntl
 import gzip
 import hashlib
 import importlib.util
@@ -17,9 +18,10 @@ import signal
 import subprocess
 import sys
 import tarfile
+from contextlib import contextmanager
 from pathlib import Path
 from random import Random
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -556,6 +558,65 @@ runpy.run_path(script, run_name="__main__")
     with tarfile.open(archive, mode="r:gz") as packed:
         member = packed.extractfile("graphyard-agent")
         assert member is not None and member.read() == b"retry binary"
+
+
+def test_pack_stops_at_first_foreign_recovery_entry(
+    checks: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, out, args = pack_args(tmp_path)
+    assert checks.main(["pack", *args]) == 0
+    name = checks.archive_name("0.1.0", "x86_64-unknown-linux-gnu")
+    archive = out / name
+    checksum = out / f"{name}.sha256"
+    pending = out / f".{name}.pack"
+    pending.mkdir()
+    owned = [
+        pending / member
+        for member in (name, checksum.name, "previous-archive", "next-archive")
+    ]
+    os.link(archive, owned[0])
+    foreign = [pending / f"extra-{index}" for index in range(32)]
+    for path in [*owned[1:], *foreign]:
+        path.write_bytes(path.name.encode())
+    before = {path: path.read_bytes() for path in [archive, checksum, *owned, *foreign]}
+    iterdir = Path.iterdir
+    scandir = os.scandir
+    seen = []
+
+    def recovery_entries():
+        for path in [*owned, *foreign]:
+            seen.append(path)
+            yield path
+
+    def ordered_iterdir(path):
+        return recovery_entries() if path == pending else iterdir(path)
+
+    @contextmanager
+    def ordered_scandir(path):
+        if path == pending:
+            yield (SimpleNamespace(name=entry.name) for entry in recovery_entries())
+        else:
+            with scandir(path) as entries:
+                yield entries
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "iterdir", ordered_iterdir)
+        patch.setattr(os, "scandir", ordered_scandir)
+        assert checks.main(["pack", *args]) == 1
+
+    assert "unexpected files in pack recovery directory" in capsys.readouterr().err
+    assert seen == [*owned, foreign[0]]
+    assert set(out.iterdir()) == {archive, checksum, pending}
+    assert set(pending.iterdir()) == set(owned + foreign)
+    assert {path: path.read_bytes() for path in before} == before
+    fd = os.open(out, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.close(fd)
 
 
 def test_pack_streams_large_binary_and_verification(
