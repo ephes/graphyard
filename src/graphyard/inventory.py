@@ -18,7 +18,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.core.exceptions import RequestDataTooBig
 from django.db import OperationalError, connection, transaction
-from django.db.models import Case, Func, IntegerField, OuterRef, Subquery, When
+from django.db.models import Case, F, Func, IntegerField, OuterRef, Subquery, When
 from django.db.models.fields.json import KeyTextTransform
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -446,14 +446,18 @@ def _host_summary(host, now, categories, observed_at, received_at, gaps):
     }
 
 
-def _summary_evidence():
-    """Materialize only fleet summary metadata in the caller's snapshot."""
-    hosts = list(
-        InventoryHost.objects.filter(host__enabled=True)
-        .select_related("host")
-        .annotate(latest_id=_latest_snapshot_id())
-        .order_by("host__host_id")
+def _summary_hosts():
+    return InventoryHost.objects.select_related("host").annotate(
+        latest_id=_latest_snapshot_id()
     )
+
+
+def _summary_evidence(hosts=None):
+    """Materialize only summary metadata in the caller's snapshot."""
+    if hosts is None:
+        hosts = list(
+            _summary_hosts().filter(host__enabled=True).order_by("host__host_id")
+        )
     latest = {
         pk: (observed_at, received_at, gaps)
         for pk, observed_at, received_at, gaps in InventorySnapshot.objects.filter(
@@ -641,18 +645,43 @@ def detail(request, host_id):
     )
 
 
+def _application_page_evidence(host_id):
+    with _read_snapshot():
+        host = get_object_or_404(_summary_hosts(), host__host_id=host_id)
+        summary = _summary_evidence([host])
+        category = InventoryCategory.objects.filter(
+            host=host, name="applications"
+        ).first()
+        if category:
+            identifiers = {
+                pk
+                for pk in (category.latest_attempt_id, category.latest_success_id)
+                if pk is not None
+            }
+            snapshots = (
+                InventorySnapshot.objects.filter(host=host)
+                .only("snapshot_id", "observed_at")
+                .annotate(application_report=F("report__categories__applications"))
+                .in_bulk(identifiers)
+            )
+            category.latest_attempt = snapshots.get(category.latest_attempt_id)
+            category.latest_success = snapshots.get(category.latest_success_id)
+    return host, summary, category
+
+
 @login_required
 @require_GET
 def application_list(request, host_id):
     from . import inventory_applications as presentation
 
     now = timezone.now()
-    host, state = host_evidence(host_id)
-    category = next((entry for entry in state[1] if entry.name == "applications"), None)
-    snapshot, basis, entries = presentation.source(category)
+    host, summary, category = _application_page_evidence(host_id)
+    snapshot, basis, entries = presentation.source(
+        category, report_for=lambda snapshot: snapshot.application_report
+    )
     observed_at = snapshot.observed_at if snapshot else None
     latest_category = (
-        category.latest_attempt.report["categories"]["applications"]
+        category.latest_attempt.application_report
         if category and category.latest_attempt
         else {}
     )
@@ -671,7 +700,7 @@ def application_list(request, host_id):
         request,
         "graphyard/inventory_applications.html",
         {
-            "host": host_summary(host, now, state),
+            "host": _fleet_summaries(now, *summary)[0],
             "snapshot": snapshot,
             "basis": basis,
             "observation_stale": not observation_is_fresh(

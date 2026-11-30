@@ -26,12 +26,16 @@ def objects(value):
     )
 
 
-def source(category):
+def _report_application(snapshot):
+    return snapshot.report["categories"]["applications"]
+
+
+def source(category, *, report_for=_report_application):
     """Keep failed attempts distinct from historical successful evidence."""
     if category is None or category.latest_attempt is None:
         return None, "missing", []
     attempt = category.latest_attempt
-    observation = attempt.report["categories"]["applications"]
+    observation = report_for(attempt)
     if observation["status"] == "ok":
         return attempt, "successful", observation["items"]
     if observation.get("partial_items"):
@@ -41,7 +45,7 @@ def source(category):
         return (
             success,
             "historical",
-            success.report["categories"]["applications"]["items"],
+            report_for(success)["items"],
         )
     return None, "missing", []
 

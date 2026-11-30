@@ -750,6 +750,64 @@ def test_application_view_distinguishes_partial_and_historical_sources(
     assert response.context["host"]["alert"] is True
 
 
+def test_application_view_reads_only_application_payloads(
+    client, enrolled, django_user_model, monkeypatch
+):
+    from django.db.models import JSONField
+
+    now = timezone.now()
+    for age, name in enumerate(("packages", "units"), start=2):
+        categories = {c: {"status": "unsupported", "items": []} for c in CATEGORIES}
+        categories[name] = {
+            "status": "ok",
+            "items": [{"name": name * ((MAX_BYTES - 4096) // len(name))}],
+        }
+        data = report(
+            observed_at=(now - timedelta(hours=age)).isoformat(),
+            categories=categories,
+        )
+        assert send(client, enrolled, data).status_code == 200
+
+    previous = report(observed_at=(now - timedelta(hours=1)).isoformat())
+    for name in ("packages", "units"):
+        previous["categories"][name] = {"status": "unsupported", "items": []}
+    previous["categories"]["applications"]["items"] = [{"id": "past-app"}]
+    assert send(client, enrolled, previous).status_code == 200
+    latest = copy.deepcopy(previous)
+    latest.update(snapshot_id=str(uuid4()), observed_at=now.isoformat(), gaps=["gap"])
+    latest["categories"]["applications"] = {
+        "status": "error",
+        "items": [],
+        "error": "probe_failed",
+        "partial_items": [{"id": "partial-app"}],
+    }
+    assert send(client, enrolled, latest).status_code == 200
+
+    decoded = []
+    original = JSONField.from_db_value
+
+    def decode(self, value, expression, connection):
+        result = original(self, value, expression, connection)
+        if isinstance(result, dict):
+            decoded.append(result)
+        return result
+
+    monkeypatch.setattr(JSONField, "from_db_value", decode)
+    response = application_page(client, django_user_model)
+    assert response.status_code == 200
+    assert response.context["basis"] == "partial"
+    assert [row["name"] for row in response.context["rows"]] == ["partial-app"]
+    assert response.context["attempt_error"] == "probe_failed"
+    summary = response.context["host"]
+    assert summary["gaps"] == ["gap"]
+    assert summary["categories"]["applications"]["count"] == 1
+    for name in ("packages", "units"):
+        assert summary["categories"][name]["count"] == 1
+        assert summary["categories"][name]["status"] == "unsupported"
+    assert latest["categories"]["applications"] in decoded
+    assert all("categories" not in payload for payload in decoded)
+
+
 def test_application_view_paginates_and_searches_macos_bundles(
     client, enrolled, django_user_model
 ):

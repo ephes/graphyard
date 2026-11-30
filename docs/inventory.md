@@ -648,12 +648,12 @@ No database lock spans public-source I/O.
 
 ## Coherent inventory reads
 
-The inventory index and monitoring status batch timestamps, category attempt
-statuses, last-success item counts and latest gaps in the database. This avoids
-transferring and decoding retained report payloads. Detail and application pages
-still materialize full evidence and decode each referenced report once. Historical
-successes remain visible when the newest category failed. Partial evidence does
-not replace successful items.
+The inventory index, monitoring status and application page use database
+projections for timestamps, category attempt statuses, last-success item counts
+and latest gaps. The application page loads the applications category payload
+from its latest attempt and last successful snapshot. Host detail still
+materializes full reports. Historical successes remain visible when the newest
+category failed. Partial evidence does not replace successful items.
 
 All pointer/report reads complete inside a short database snapshot before rendering or
 serialization. SQLite uses the configured `BEGIN IMMEDIATE` transaction, briefly reserving the
