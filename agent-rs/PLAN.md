@@ -2383,7 +2383,7 @@ contract. Application futures waiting for admission still own their input data.
 One shared sender/admission mutex orders sends with close: close disables the
 semaphore, takes the sender and sends Stop behind accepted jobs. Later calls and
 pending permit waiters return ThreadGone. Reply waits and thread joining hold no
-admission lock. Repeated close may return while another closer drains its join
-handle; DB thread panic still drops outstanding replies and queued operations.
+admission lock. Every closer waits for the shared join to complete and the
+connection to retire. DB thread panic drops outstanding replies and queued operations.
 Regression tests gate a real DB closure, cancel excess callers, and verify both
 the 64-job admission boundary and the deterministic send-versus-close ordering.

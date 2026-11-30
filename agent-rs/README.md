@@ -146,10 +146,9 @@ including when the caller stops waiting. This bounds actor-owned payloads, not
 the number or payload size of application futures waiting for admission.
 `Store::close` closes admission on all clones, wakes permit waiters with
 `ThreadGone`, and orders Stop after every accepted send. Later calls fail without
-running; the closer owning the join handle joins the draining thread without
-holding the admission mutex. Repeated close is harmless; if another closer already
-owns the join handle, it may return before that closer finishes draining. Actor panic drops queued
-jobs and replies, releasing permits and returning `ThreadGone` to callers.
+running. Every synchronous closer waits for the same DB thread and connection
+to retire. Actor panic drops queued jobs and replies, releasing permits and
+returning `ThreadGone` to callers.
 
 Registry lookups and last-seen updates split large batches at the connection's
 SQLite variable limit. Subject type/ID pairs and encounter order stay distinct;

@@ -118,8 +118,8 @@ impl Store {
     /// thread has finished, which a statement waiting on a lock bounds by
     /// `busy_timeout` (PLAN.md 4.1); call it outside the async runtime.
     /// Admission closes across all clones before Stop is sent; later calls
-    /// and admission waiters fail with [`StoreError::ThreadGone`]. Repeated
-    /// close may return while another closer is still joining the thread.
+    /// and admission waiters fail with [`StoreError::ThreadGone`]. Every
+    /// closer waits for the thread and its connection to retire.
     pub fn close(self) {
         {
             let mut messages = self
@@ -133,12 +133,12 @@ impl Store {
                 let _ = sender.send(Message::Stop);
             }
         }
-        let handle = self
+        // Keep the join lock until shutdown finishes so every closer waits.
+        let mut thread = self
             .thread
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some(handle) = handle {
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(handle) = thread.take() {
             // A panic of the thread was already reported to its caller.
             let _ = handle.join();
         }
@@ -456,6 +456,10 @@ mod tests {
         for id in 0..63 {
             let mut accepted = Box::pin(store.call(move |connection| {
                 connection.execute("INSERT INTO accepted VALUES (?1)", [id])?;
+                if id == 62 {
+                    // Hold a writer lock until the actor drops its connection.
+                    connection.execute_batch("BEGIN IMMEDIATE")?;
+                }
                 Ok(())
             }));
             assert!(matches!(
@@ -469,17 +473,34 @@ mod tests {
             Ok(())
         }));
         assert!(matches!(waiting.as_mut().poll(&mut context), Poll::Pending));
+        let (closed, wait_closed) = mpsc::channel();
         let closer = std::thread::spawn({
             let clone = store.clone();
-            move || clone.close()
+            let closed = closed.clone();
+            move || {
+                clone.close();
+                closed.send(()).unwrap();
+            }
         });
-        // close takes the join handle only after publishing Stop; the running
-        // job remains blocked, making the late-send interleaving deterministic.
+        // Wait for Stop to be queued while the running job is blocked.
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while store.thread.lock().unwrap().is_some() {
+        while store.messages.lock().unwrap().is_some() {
             assert!(std::time::Instant::now() < deadline);
             std::thread::yield_now();
         }
+        let (started_close, wait_started_close) = mpsc::channel();
+        let second_closer = std::thread::spawn({
+            let clone = store.clone();
+            move || {
+                started_close.send(()).unwrap();
+                clone.close();
+                closed.send(()).unwrap();
+            }
+        });
+        wait_started_close
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+        let early_close = wait_closed.recv_timeout(Duration::from_millis(200));
         let mut late = Box::pin(store.call(|connection| {
             connection.execute("INSERT INTO accepted VALUES (999)", [])?;
             Ok(())
@@ -488,6 +509,8 @@ mod tests {
         let waiting_outcome = waiting.as_mut().poll(&mut context);
         release.send(()).unwrap();
         closer.join().unwrap();
+        second_closer.join().unwrap();
+        assert_eq!(early_close, Err(mpsc::RecvTimeoutError::Timeout));
         assert!(
             matches!(outcome, Poll::Ready(Err(StoreError::ThreadGone))),
             "a call after Stop must be rejected before waiting for the DB thread"
@@ -501,6 +524,8 @@ mod tests {
         drop(first);
         store.close(); // repeated close is harmless
         let check = Connection::open(&path).unwrap();
+        check.busy_timeout(Duration::ZERO).unwrap();
+        check.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();
         let count: i64 = check
             .query_row("SELECT count(*) FROM accepted", [], |row| row.get(0))
             .unwrap();

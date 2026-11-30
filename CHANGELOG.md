@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Wait for the Rust SQLite actor and its connection to retire on every
+  `Store::close` call, including concurrent calls across clones.
+
 - Filter macOS application bundles by name before building display rows, keeping
   observed and matching totals and scan diagnostics.
 
