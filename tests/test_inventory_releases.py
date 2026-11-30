@@ -924,8 +924,9 @@ VALID_PYPI = b'{"info":{"name":"django","version":"6.1","yanked":false},"urls":[
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("settlement_fails", [False, True])
+@pytest.mark.parametrize("warning_fails", [False, True])
 def test_refresh_preserves_outcome_when_client_close_fails(
-    monkeypatch, caplog, settlement_fails
+    monkeypatch, caplog, settlement_fails, warning_fails
 ):
     # Earlier migration regression tests intentionally leave an older schema.
     call_command("migrate", verbosity=0)
@@ -938,6 +939,15 @@ def test_refresh_preserves_outcome_when_client_close_fails(
     class Transport(httpx.MockTransport):
         async def aclose(self):
             raise RuntimeError("synthetic close failure")
+
+    if warning_fails:
+        warning = releases.logger.warning
+
+        def broken_warning(message):
+            warning(message)
+            raise OSError("synthetic logging failure")
+
+        monkeypatch.setattr(releases.logger, "warning", broken_warning)
 
     factory = httpx.AsyncClient
     monkeypatch.setattr(
@@ -1286,6 +1296,45 @@ def test_superseded_refresh_skips_only_due_sources_and_counts_failure_once(
     # The discarded failure stays a failure; only project-2 is skipped.
     assert (result.failures, result.skipped) == (1, 1)
     assert not result.complete
+
+
+def test_refresh_retired_between_lookups_skips_remaining_due_sources(monkeypatch):
+    from django.db.models import F
+
+    from graphyard.models import InventoryReleaseRegistry
+
+    payload = [definition(project=f"project-{i}") for i in range(4)]
+    InventoryRelease.objects.create(
+        source_id="pypi:project-2",
+        definition=payload[2],
+        version="1.0",
+        checked_at=timezone.now(),
+    )
+    lookups = []
+
+    def lookup(client, item, **kwargs):
+        lookups.append(item["project"])
+        return "2.0"
+
+    get_row = InventoryRelease.objects.get
+
+    def get(*args, **kwargs):
+        row = get_row(*args, **kwargs)
+        if row.pk == "pypi:project-1":
+            assert get_row(pk="pypi:project-0").version == "2.0"
+            InventoryReleaseRegistry.objects.filter(pk=1).update(
+                generation=F("generation") + 1
+            )
+        return row
+
+    monkeypatch.setattr(releases, "fetch", lookup)
+    monkeypatch.setattr(InventoryRelease.objects, "get", get)
+    result = releases.refresh(payload)
+    assert lookups == ["project-0"]
+    assert result == releases.RefreshResult(skipped=2, superseded=True)
+    assert get_row(pk="pypi:project-1").attempted_at is None
+    assert get_row(pk="pypi:project-2").version == "1.0"
+    assert get_row(pk="pypi:project-3").attempted_at is None
 
 
 def test_superseded_failure_on_the_only_due_source_is_incomplete(monkeypatch):

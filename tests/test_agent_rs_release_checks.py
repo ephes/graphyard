@@ -8,10 +8,12 @@ commit, and the archive must be deterministic with exactly two files.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import importlib.util
 import json
 import os
+import signal
 import subprocess
 import sys
 import tarfile
@@ -216,6 +218,34 @@ def test_archive_is_deterministic_and_holds_binary_and_license(
     )
 
 
+@pytest.mark.parametrize("extra_member", [False, True])
+def test_verify_archive_rejects_unexpected_data_after_members(
+    checks: ModuleType, tmp_path: Path, extra_member: bool
+) -> None:
+    binary, _, _ = pack_args(tmp_path)
+    license_path = tmp_path / "LICENSE"
+    packed = tmp_path / "archive.tar.gz"
+    checks.build_archive(packed, binary, license_path, 1_700_000_000)
+    checks.verify_archive(packed, binary, license_path)
+    if extra_member:
+        second = tmp_path / "second.tar.gz"
+        checks.build_archive(second, binary, license_path, 1_700_000_001)
+        with packed.open("ab") as output:
+            output.write(second.read_bytes())
+    else:
+        with tarfile.open(packed, "r:gz") as archive:
+            last = archive.getmembers()[-1]
+        end_of_members = last.offset_data + tarfile.BLOCKSIZE
+        data = bytearray(gzip.decompress(packed.read_bytes()))
+        data[end_of_members] = 1
+        packed.write_bytes(gzip.compress(data))
+
+    with pytest.raises(
+        checks.CheckError, match="unexpected data after archive members"
+    ):
+        checks.verify_archive(packed, binary, license_path)
+
+
 def run_script(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-I", str(SCRIPT), *args],
@@ -318,6 +348,98 @@ def test_pack_recovers_when_checksum_publication_fails(
     with tarfile.open(archive, mode="r:gz") as packed:
         member = packed.extractfile("graphyard-agent")
         assert member is not None and member.read() == b"new binary"
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("checksum_published", [False, True])
+def test_pack_recovers_after_publication_process_dies(
+    checks: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    existing: bool,
+    checksum_published: bool,
+) -> None:
+    binary, out, args = pack_args(tmp_path)
+    name = "graphyard-agent-0.1.0-x86_64-unknown-linux-gnu.tar.gz"
+    archive = out / name
+    checksum = out / f"{name}.sha256"
+    if existing:
+        assert run_script("pack", *args).returncode == 0
+    previous = (
+        {path: path.read_bytes() for path in (archive, checksum)} if existing else {}
+    )
+    out.mkdir(exist_ok=True)
+    unrelated = out / ".pack-unrelated"
+    unrelated.mkdir()
+    (unrelated / "keep").write_bytes(b"other work")
+    binary.write_bytes(b"interrupted binary")
+
+    script = """
+import os
+import runpy
+import signal
+import sys
+from pathlib import Path
+
+script, checksum, publish_checksum, *args = sys.argv[1:]
+replace = Path.replace
+
+def interrupt(source, target):
+    if target == Path(checksum):
+        if publish_checksum == "True":
+            replace(source, target)
+        os.kill(os.getpid(), signal.SIGKILL)
+    return replace(source, target)
+
+Path.replace = interrupt
+sys.argv = [script, "pack", *args]
+runpy.run_path(script, run_name="__main__")
+"""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            script,
+            str(SCRIPT),
+            str(checksum),
+            str(checksum_published),
+            *args,
+        ],
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == -signal.SIGKILL
+    assert archive.is_file()
+    assert checksum.exists() == (existing or checksum_published)
+    if checksum_published:
+        previous = {path: path.read_bytes() for path in (archive, checksum)}
+
+    binary.write_bytes(b"retry binary")
+    replace = Path.replace
+
+    def fail_new_archive(source, target):
+        if target == archive and source.name != "previous-archive":
+            raise OSError("injected retry publication failure")
+        return replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", fail_new_archive)
+        assert checks.main(["pack", *args]) == 1
+    assert {
+        path: path.read_bytes() for path in out.iterdir() if path.is_file()
+    } == previous
+
+    result = run_script("pack", *args)
+    assert result.returncode == 0, result.stderr
+    assert set(out.iterdir()) == {archive, checksum, unrelated}
+    assert (unrelated / "keep").read_bytes() == b"other work"
+    assert checksum.read_text(encoding="utf-8") == (
+        f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {name}\n"
+    )
+    with tarfile.open(archive, mode="r:gz") as packed:
+        member = packed.extractfile("graphyard-agent")
+        assert member is not None and member.read() == b"retry binary"
 
 
 def test_pack_streams_large_binary_and_verification(

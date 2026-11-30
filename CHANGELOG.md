@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Stop superseded inventory release refreshes before their next due lookup
+  and count the remaining due sources as skipped.
+- Preserve inventory release refresh results and original errors when HTTP
+  cleanup and its warning both fail.
+- Reject unexpected tar data after the Rust release pack members, including
+  payloads in an appended gzip member.
+- Recover interrupted Rust release pack publication on the next pack for the
+  same archive name, preserving a completed pair and rolling back a partial one.
 - Stage and verify the Rust agent release archive and checksum before publishing
   them. Restore the previous output if publishing the checksum fails.
 - Stream Rust agent release packing, verification and SHA-256 hashing in

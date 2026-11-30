@@ -492,10 +492,10 @@ deadline and HTTP operation timeout to the remaining run allowance. The
 request deadline cancels an in-progress body read when the elapsed budget runs
 out and closes the response. The normal HTTP operation timeout is 20 seconds.
 Elapsed checks also cover response validation and JSON parsing. Database work and
-cleanup run to completion. Failure to close the HTTP client logs
-`Inventory release HTTP client close failed`. Completed counts and the final
-registry generation check still determine the refresh result. A database error
-during refresh still propagates if closing the client also fails.
+cleanup run to completion. Failure to close the HTTP client attempts to log
+`Inventory release HTTP client close failed`. Even if writing that warning
+fails, completed counts and the final registry generation check determine the
+refresh result, or the original refresh error propagates.
 A source that exhausts its allowance records a bounded lookup failure and retains
 last-good evidence for the unchanged definition. After acquiring the publication
 fence, the refresh checks the run deadline before accepting a successful result.
@@ -633,11 +633,13 @@ sources or restore old target mappings, even when the newer registry is empty.
 Policy replacement and each result publication briefly lock the same generation
 row. Results from an obsolete generation cannot publish; they retain their
 separate attempt-time fence and never change enablement or targets. Superseded
-policy refreshes return without fetching, reporting their sources as skipped. A
-refresh superseded while it runs stops at its first discarded result: that source
-(unless its lookup already failed, which counts as failed) and the remaining
-sources that would need a lookup count as skipped (fresh cache hits still do not),
-and the command reports the run incomplete. The generation is checked once more before a
+policy refreshes return without fetching, reporting their sources as skipped.
+Before each due lookup, the refresh checks whether it still owns the registry
+generation. If a newer refresh takes over after that check, the publication
+fence still discards the in-flight result. The superseded run stops, counts
+remaining due lookups and any discarded success as skipped, and reports the run
+incomplete. Fresh cache hits keep their timestamps and an in-flight failure
+still counts as failed. The generation is checked once more before a
 refresh returns: a newer refresh that started at any point before then (also while
 only fresh cache hits were walked, or after every due result was published) makes
 the run incomplete with a nonzero exit; rerun the command.
