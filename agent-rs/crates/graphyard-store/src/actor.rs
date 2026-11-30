@@ -31,6 +31,12 @@ impl std::fmt::Debug for Message {
     }
 }
 
+#[derive(Debug)]
+struct Shutdown {
+    thread: Option<JoinHandle<()>>,
+    panicked: bool,
+}
+
 /// Cloneable handle to the DB thread. Every operation is a closure run on
 /// that thread; the caller awaits its reply. An operation that was sent
 /// runs to completion even if the awaiting future is dropped (a cancelled
@@ -40,7 +46,7 @@ impl std::fmt::Debug for Message {
 pub struct Store {
     messages: Arc<Mutex<Option<mpsc::Sender<Message>>>>,
     admission: Arc<tokio::sync::Semaphore>,
-    thread: Arc<Mutex<Option<JoinHandle<()>>>>,
+    shutdown: Arc<Mutex<Shutdown>>,
 }
 
 impl Store {
@@ -72,7 +78,10 @@ impl Store {
         Ok(Store {
             messages: Arc::new(Mutex::new(Some(messages))),
             admission: Arc::new(tokio::sync::Semaphore::new(MAX_PENDING_OPERATIONS)),
-            thread: Arc::new(Mutex::new(Some(thread))),
+            shutdown: Arc::new(Mutex::new(Shutdown {
+                thread: Some(thread),
+                panicked: false,
+            })),
         })
     }
 
@@ -120,7 +129,10 @@ impl Store {
     /// Admission closes across all clones before Stop is sent; later calls
     /// and admission waiters fail with [`StoreError::ThreadGone`]. Every
     /// closer waits for the thread and its connection to retire.
-    pub fn close(self) {
+    ///
+    /// # Errors
+    /// All closers return [`StoreError::ThreadPanicked`] if the DB thread panicked.
+    pub fn close(self) -> Result<(), StoreError> {
         {
             let mut messages = self
                 .messages
@@ -134,13 +146,17 @@ impl Store {
             }
         }
         // Keep the join lock until shutdown finishes so every closer waits.
-        let mut thread = self
-            .thread
+        let mut shutdown = self
+            .shutdown
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(handle) = thread.take() {
-            // A panic of the thread was already reported to its caller.
-            let _ = handle.join();
+        if let Some(handle) = shutdown.thread.take() {
+            shutdown.panicked = handle.join().is_err();
+        }
+        if shutdown.panicked {
+            Err(StoreError::ThreadPanicked)
+        } else {
+            Ok(())
         }
     }
 }
@@ -265,7 +281,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(values, ["1234", "wal", "2", "1", "0"]);
-        store.close();
+        store.close().unwrap();
     }
 
     #[tokio::test]
@@ -291,7 +307,7 @@ mod tests {
             .unwrap();
         // NORMAL is 1.
         assert_eq!(values, ["0", "wal", "1"]);
-        store.close();
+        store.close().unwrap();
     }
 
     #[tokio::test]
@@ -324,7 +340,7 @@ mod tests {
             .unwrap();
         // FULL (2) is SQLite's default; OFF would be 0.
         assert_eq!(values, ["0", "delete", "2"]);
-        store.close();
+        store.close().unwrap();
     }
 
     #[tokio::test]
@@ -341,7 +357,41 @@ mod tests {
         assert!(matches!(died, StoreError::ThreadGone));
         let later = store.call(|_| Ok(2)).await.unwrap_err();
         assert!(matches!(later, StoreError::ThreadGone));
-        store.close();
+        assert!(matches!(store.close(), Err(StoreError::ThreadPanicked)));
+    }
+
+    #[tokio::test]
+    async fn close_reports_actor_panic_after_the_caller_is_cancelled() {
+        use std::future::Future;
+        use std::task::{Context, Poll, Waker};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite3");
+        Connection::open(&path).unwrap();
+        let store = Store::open(&path, &settings(&[])).unwrap();
+        let (started, wait_started) = mpsc::channel();
+        let (release, wait_release) = mpsc::channel();
+        let mut operation = Box::pin(store.call::<(), _>(move |_| {
+            started.send(()).unwrap();
+            wait_release.recv_timeout(Duration::from_secs(10)).unwrap();
+            panic!("operation panicked after cancellation");
+        }));
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(matches!(
+            operation.as_mut().poll(&mut context),
+            Poll::Pending
+        ));
+        wait_started.recv_timeout(Duration::from_secs(10)).unwrap();
+        drop(operation);
+
+        let first = store.clone();
+        let second = store.clone();
+        let first = std::thread::spawn(move || first.close());
+        let second = std::thread::spawn(move || second.close());
+        release.send(()).unwrap();
+        for outcome in [first.join().unwrap(), second.join().unwrap(), store.close()] {
+            assert!(matches!(outcome, Err(StoreError::ThreadPanicked)));
+        }
     }
 
     #[tokio::test]
@@ -371,7 +421,7 @@ mod tests {
         // The slow operation is running; dropping its caller does not cut it
         // short and close waits for it.
         slow.abort();
-        store.close();
+        store.close().unwrap();
         assert!(matches!(
             clone.call(|_| Ok(())).await.unwrap_err(),
             StoreError::ThreadGone
@@ -422,7 +472,7 @@ mod tests {
         drop(callers);
         drop(first);
         release.send(()).unwrap();
-        store.close();
+        store.close().unwrap();
         let check = Connection::open(&path).unwrap();
         let count: i64 = check
             .query_row("SELECT count(*) FROM committed", [], |row| row.get(0))
@@ -478,7 +528,7 @@ mod tests {
             let clone = store.clone();
             let closed = closed.clone();
             move || {
-                clone.close();
+                clone.close().unwrap();
                 closed.send(()).unwrap();
             }
         });
@@ -493,7 +543,7 @@ mod tests {
             let clone = store.clone();
             move || {
                 started_close.send(()).unwrap();
-                clone.close();
+                clone.close().unwrap();
                 closed.send(()).unwrap();
             }
         });
@@ -522,7 +572,7 @@ mod tests {
         drop(waiting);
         drop(late);
         drop(first);
-        store.close(); // repeated close is harmless
+        store.close().unwrap(); // repeated close is harmless
         let check = Connection::open(&path).unwrap();
         check.busy_timeout(Duration::ZERO).unwrap();
         check.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();

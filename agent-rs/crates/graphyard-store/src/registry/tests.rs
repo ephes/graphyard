@@ -436,7 +436,7 @@ async fn cancelled_registry_caller_settles_the_real_transaction() {
                     .any(|sql| sql.contains("synthetic service failure"))
             );
         }
-        store.close();
+        store.close().unwrap();
         // Reopen after the actor closes: either one complete update or none.
         for (table, count) in REGISTRY_TABLES.iter().zip([50, 25, 25]) {
             assert_eq!(

@@ -744,7 +744,8 @@ during that grace. The rest of the
 scheduler is cancelled, and `main` waits for the DB thread to finish its
 current statement (bounded by `busy_timeout`). It closes the connection,
 prints the SIGINT line if applicable and gives blocking runtime work the
-remaining grace before exiting 0. Shutdown tests cover a resolver that
+remaining grace before exiting. A DB thread panic reported by close makes an
+otherwise successful exit fail. Shutdown tests cover a resolver that
 never returns, an attempt that finishes within the grace and a DB thread
 holding a statement for a few seconds.
 
@@ -2384,6 +2385,7 @@ One shared sender/admission mutex orders sends with close: close disables the
 semaphore, takes the sender and sends Stop behind accepted jobs. Later calls and
 pending permit waiters return ThreadGone. Reply waits and thread joining hold no
 admission lock. Every closer waits for the shared join to complete and the
-connection to retire. DB thread panic drops outstanding replies and queued operations.
+connection to retire. DB thread panic drops outstanding replies and queued
+operations, and all closers receive `ThreadPanicked`.
 Regression tests gate a real DB closure, cancel excess callers, and verify both
 the 64-job admission boundary and the deterministic send-versus-close ordering.

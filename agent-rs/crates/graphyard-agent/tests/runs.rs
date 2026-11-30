@@ -201,7 +201,7 @@ async fn every_run_scenario_matches_python() {
             scenario.get("result").is_some(),
             scenario.get("error").is_none()
         );
-        store.close();
+        store.close().unwrap();
         for table in TABLES {
             let mut expected = scenario["after"][table].as_array().unwrap().clone();
             // The Rust heartbeat records liveness without claiming success on an empty sweep.
@@ -246,7 +246,7 @@ async fn a_panicking_executor_is_isolated() {
     let run = run_metric_specs(&store, &Faulty, &clock, true)
         .await
         .unwrap();
-    store.close();
+    store.close().unwrap();
     assert_eq!((run.total, run.failed, run.ingested), (3, 2, 1));
     let spec = "metric_collection_spec";
     assert_eq!(
@@ -292,7 +292,7 @@ async fn metric_heartbeat_samples_first_errors_and_counts_all_outcomes() {
     let run = run_metric_specs(&store, &executor, &FixedClock(now), true)
         .await
         .unwrap();
-    store.close();
+    store.close().unwrap();
 
     assert_eq!((run.total, run.failed, run.warning), (256, 128, 128));
     let heartbeat = |column| db.text("pipeline_heartbeat", "metric_collectors", column);
@@ -342,7 +342,7 @@ async fn overflowing_next_run_time_never_claims_or_collects() {
             .await
             .unwrap();
         assert_eq!((run.total, run.failed, run.ingested), (1, 1, 0));
-        store.close();
+        store.close().unwrap();
 
         assert_eq!(executor.0.get(), 0, "collector calls (due_only={due_only})");
         assert_eq!(db.rows(table), before, "spec rows (due_only={due_only})");
@@ -374,7 +374,7 @@ async fn stored_json_python_cannot_load_fails_only_its_spec_or_condition() {
     let run = run_metric_specs(&store, &Faulty, &clock, true)
         .await
         .unwrap();
-    store.close();
+    store.close().unwrap();
     assert_eq!((run.total, run.failed), (3, 2));
     let spec = "metric_collection_spec";
     assert!(db.text(spec, "a huge", "last_error").starts_with(
@@ -403,7 +403,7 @@ async fn overflowing_schedule_does_not_starve_later_due_specs() {
     let run = run_metric_specs(&store, &executor, &clock, true)
         .await
         .unwrap();
-    store.close();
+    store.close().unwrap();
 
     assert_eq!((run.total, run.failed, run.ingested), (2, 1, 1));
     assert_eq!(executor.0.get(), 1);
@@ -479,7 +479,7 @@ async fn later_claim_failure_marks_committed_prefix_as_partial() {
         .unwrap_err();
     assert!(err.to_string().contains("synthetic claim failure"));
     assert_eq!(executor.0.get(), 2);
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -500,7 +500,7 @@ async fn later_claim_failure_keeps_schedule_overflow_evidence() {
     let err = run_metric_specs(&store, &executor, &clock, true)
         .await
         .unwrap_err();
-    store.close();
+    store.close().unwrap();
 
     assert!(matches!(err, RunError::Store(_)));
     assert!(err.to_string().contains("synthetic claim failure"));
@@ -531,7 +531,7 @@ async fn claim_failure_without_any_outcome_leaves_heartbeat_untouched() {
     let err = run_metric_specs(&store, &executor, &clock, true)
         .await
         .unwrap_err();
-    store.close();
+    store.close().unwrap();
 
     assert!(matches!(err, RunError::Store(_)));
     assert!(err.to_string().contains("synthetic claim failure"));
@@ -601,8 +601,8 @@ async fn two_due_runners_execute_one_collector() {
     assert_eq!(first.unwrap().total, 1);
     assert_eq!(second.unwrap().total, 0);
     assert_eq!(collector.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    a.close();
-    b.close();
+    a.close().unwrap();
+    b.close().unwrap();
 }
 
 #[derive(Clone)]
@@ -644,7 +644,7 @@ async fn a_claim_lost_after_loading_skips_collection_and_heartbeat() {
     assert_eq!(result, graphyard_core::MetricCollectionSpecRun::default());
     assert_eq!(clock.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     assert_eq!(db.count("pipeline_heartbeat"), 0);
-    store.close();
+    store.close().unwrap();
 }
 
 struct EditingCollector<'a> {
@@ -698,7 +698,7 @@ async fn definition_edits_and_deletion_reject_collection_completion() {
                     None
                 );
             }
-            store.close();
+            store.close().unwrap();
         }
     }
 }
@@ -783,8 +783,8 @@ async fn superseded_collection_cannot_replace_newer_heartbeat() {
             serde_json::from_str(&db.text("pipeline_heartbeat", "metric_collectors", "details"))
                 .unwrap();
         assert_eq!(details["ingested"], 1);
-        a.close();
-        b.close();
+        a.close().unwrap();
+        b.close().unwrap();
     }
 }
 
@@ -825,6 +825,6 @@ async fn only_decoded_enabled_collectors_are_dispatched() {
             assert!(matches!(result, Err(RunError::NoMatchingSpecs)));
         }
         assert_eq!(collector.0.get(), 1);
-        store.close();
+        store.close().unwrap();
     }
 }

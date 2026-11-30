@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Report a Rust SQLite actor panic to every closer and fail an otherwise
+  successful CLI exit, even if the operation caller was cancelled.
+
 - Wait for the Rust SQLite actor and its connection to retire on every
   `Store::close` call, including concurrent calls across clones.
 

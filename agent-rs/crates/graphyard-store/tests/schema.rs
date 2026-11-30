@@ -66,7 +66,7 @@ async fn migrated_schema_passes() {
     let verified = store.verify_schema().await.unwrap();
     assert!(verified.is_ok());
     assert_eq!(verified.journal_mode, "wal");
-    store.close();
+    store.close().unwrap();
 }
 
 #[test]
@@ -396,7 +396,7 @@ async fn readiness_matches_registry_inserts_with_extra_columns() {
         point.service = Some("example_service".into());
         let store = db.store();
         let result = store.touch_registry(vec![point], timestamp).await;
-        store.close();
+        store.close().unwrap();
         assert_eq!(result.is_ok(), accepted, "{table} {definition}: {result:?}");
         assert_eq!(report.is_ok(), accepted, "{table} {definition}: {report}");
         if accepted {

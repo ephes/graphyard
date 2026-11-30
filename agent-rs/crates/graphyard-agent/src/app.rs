@@ -22,7 +22,7 @@ use graphyard_collect::http::HttpContext;
 use graphyard_core::logline::escape_log_value;
 use graphyard_core::settings::Settings;
 use graphyard_influx::{InfluxWriter, QueryClient};
-use graphyard_store::{Store, check_schema};
+use graphyard_store::{Store, StoreError, check_schema};
 
 use crate::cli::{Cli, Command, Loops};
 use crate::collectors::{AgentSink, Collectors, InfluxSamples};
@@ -198,6 +198,11 @@ pub(crate) fn database_error(db: &Path, err: impl std::fmt::Display) -> ExitCode
     ExitCode::FAILURE
 }
 
+pub(crate) fn database_close_error(err: StoreError) -> ExitCode {
+    print_stderr(format_args!("cannot close database: {err}"));
+    ExitCode::FAILURE
+}
+
 /// `--check-schema` (PLAN.md 5.1): read-only, one line, exit 0 or 1.
 pub fn check_schema_only(db: &Path, settings: &Settings) -> ExitCode {
     match check_schema(db, settings) {
@@ -240,11 +245,11 @@ pub(crate) async fn open_verified(
         Ok(report) if report.is_ok() => Ok((store, report.to_string())),
         Ok(report) => {
             print_stderr(report);
-            store.close();
+            let _ = store.close();
             Err(ExitCode::FAILURE)
         }
         Err(err) => {
-            store.close();
+            let _ = store.close();
             Err(database_error(db, err))
         }
     }
@@ -378,15 +383,16 @@ where
         }
     });
     // The main task is gone: wait for the statement the DB thread runs.
-    store.close();
+    let closed = store.close();
+    let code = if ended.1 {
+        closed.map_or_else(database_close_error, |()| ExitCode::SUCCESS)
+    } else {
+        ExitCode::FAILURE
+    };
     finish(
         runtime,
         ended.0,
-        if ended.1 {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        },
+        code,
         ended.2.map_or(SHUTDOWN_GRACE, |deadline| {
             deadline.saturating_duration_since(Instant::now())
         }),

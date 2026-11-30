@@ -24,6 +24,8 @@ pub enum StoreError {
     NotUpdated,
     /// The DB thread is gone (a panicking operation or [`crate::Store::close`]).
     ThreadGone,
+    /// Closing the store joined a DB thread that panicked.
+    ThreadPanicked,
     /// Spawning the DB thread failed.
     Io(std::io::Error),
     /// A metric point failed `normalize_metric_point` before the registry
@@ -45,6 +47,7 @@ impl fmt::Display for StoreError {
             }
             StoreError::NotUpdated => f.write_str(NOT_UPDATED_MESSAGE),
             StoreError::ThreadGone => f.write_str("the database thread is gone"),
+            StoreError::ThreadPanicked => f.write_str("the database thread panicked"),
             StoreError::Io(err) => write!(f, "{err}"),
             StoreError::Point(err) => write!(f, "{err}"),
         }
@@ -60,6 +63,7 @@ impl std::error::Error for StoreError {
             StoreError::ConditionTagsTooLarge
             | StoreError::NotUpdated
             | StoreError::ThreadGone
+            | StoreError::ThreadPanicked
             | StoreError::Point(_) => None,
         }
     }
@@ -90,7 +94,9 @@ impl StoreError {
             {
                 "IntegrityError"
             }
-            StoreError::Sqlite(_) | StoreError::ThreadGone => "OperationalError",
+            StoreError::Sqlite(_) | StoreError::ThreadGone | StoreError::ThreadPanicked => {
+                "OperationalError"
+            }
             StoreError::DateTime(err) => err.class,
             StoreError::ConditionTagsTooLarge => "ValueError",
             StoreError::NotUpdated => "NotUpdated",

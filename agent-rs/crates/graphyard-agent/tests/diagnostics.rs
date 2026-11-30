@@ -82,7 +82,7 @@ async fn collector_failure_is_private_in_rows_heartbeat_and_logs() {
         db.text("metric_collection_spec", "b good", "last_status"),
         "ok"
     );
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -109,7 +109,7 @@ async fn due_collectors_isolate_a_malformed_stored_timestamp() {
         db.text("pipeline_heartbeat", "metric_collectors", "last_error"),
         "spec_id=1: invalid stored collector metadata"
     );
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -141,7 +141,7 @@ async fn due_collectors_refuse_an_oversized_config_before_decoding() {
         db.text("metric_collection_spec", "b good", "last_status"),
         "ok"
     );
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -172,7 +172,7 @@ async fn manual_collectors_isolate_malformed_metadata_and_run_future_siblings() 
         db.text("pipeline_heartbeat", "metric_collectors", "last_error"),
         "spec_id=2: invalid stored collector metadata"
     );
-    store.close();
+    store.close().unwrap();
 }
 
 struct EditingCollector<'a> {
@@ -250,7 +250,7 @@ async fn manual_collectors_run_before_loading_later_pages() {
         db.text("pipeline_heartbeat", "metric_collectors", "last_error"),
         "spec_id=25: invalid stored collector metadata"
     );
-    store.close();
+    store.close().unwrap();
 }
 
 struct Samples {
@@ -334,7 +334,7 @@ async fn oversized_condition_tags_fail_before_evaluation_and_keep_siblings_runni
             .contains("stored condition tags_filter exceeds 1 MiB")
     );
     assert_eq!(db.rows("pipeline_heartbeat"), heartbeat);
-    store.close();
+    store.close().unwrap();
 }
 
 async fn condition_fault(stage: &str, fallback_fails: bool) {
@@ -382,7 +382,7 @@ async fn condition_fault(stage: &str, fallback_fails: bool) {
         db.value("condition_definition", "b good", "last_evaluated")
             != rusqlite::types::Value::Null
     );
-    store.close();
+    store.close().unwrap();
 }
 #[tokio::test]
 async fn evaluation_failure_is_diagnosed() {
@@ -483,7 +483,7 @@ async fn http_failure_keeps_status_but_hides_url_and_response_body() {
     .unwrap();
     assert_eq!(condition_run.failed, 1);
     assert!(!lines().join("\n").contains(MARKER));
-    store.close();
+    store.close().unwrap();
     server.join().unwrap();
 }
 
@@ -551,6 +551,6 @@ async fn failure_diagnostic_reports_actual_publication() {
             db.value("condition_definition", "b good", "last_evaluated"),
             rusqlite::types::Value::Null
         );
-        store.close();
+        store.close().unwrap();
     }
 }

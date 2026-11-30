@@ -121,7 +121,7 @@ fn crash_child() {
             result.total, result.failed, result.ingested
         );
         std::io::stdout().flush().unwrap();
-        store.close();
+        store.close().unwrap();
     });
 }
 

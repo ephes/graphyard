@@ -120,7 +120,7 @@ async fn metric_spec_load_preserves_projection_and_reports_first_bad_row() {
             Err(StoreError::DateTime(_))
         ));
     }
-    store.close();
+    store.close().unwrap();
 }
 
 fn condition_values(condition: &ConditionRow) -> Value {
@@ -341,7 +341,7 @@ async fn run_case(case: &Value) {
         (Err(err), None) => panic!("{name}: unexpected {err:?}"),
     }
     assert_rows(&db.rows(table), case["after"].as_array().unwrap(), name);
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -394,7 +394,7 @@ async fn run_registry_case(case: &Value) {
             &format!("{name}: {table}"),
         );
     }
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -443,8 +443,8 @@ async fn independent_stores_race_for_one_due_slot() {
             .unwrap()
     );
     assert!(second.claim_due_spec(spec, 400, 400, 700).await.unwrap());
-    first.close();
-    second.close();
+    first.close().unwrap();
+    second.close().unwrap();
 }
 
 fn enabled_condition_fixture() -> Value {
@@ -599,7 +599,7 @@ async fn condition_watermark_orders_legacy_text_by_utc_at_microsecond_precision(
                 };
                 assert_eq!(current(), expected);
             }
-            store.close();
+            store.close().unwrap();
         }
     }
 }
@@ -649,5 +649,5 @@ async fn ignored_late_heartbeat_success_fails_and_can_be_retried() {
         .unwrap();
     *last_success = rusqlite::types::Value::Text(late.into());
     assert_eq!(db.rows("pipeline_heartbeat"), expected);
-    store.close();
+    store.close().unwrap();
 }
