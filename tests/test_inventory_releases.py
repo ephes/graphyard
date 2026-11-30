@@ -924,8 +924,9 @@ VALID_PYPI = b'{"info":{"name":"django","version":"6.1","yanked":false},"urls":[
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("settlement_fails", [False, True])
+@pytest.mark.parametrize("warning_fails", [False, True])
 def test_refresh_preserves_outcome_when_client_close_fails(
-    monkeypatch, caplog, settlement_fails
+    monkeypatch, caplog, settlement_fails, warning_fails
 ):
     # Earlier migration regression tests intentionally leave an older schema.
     call_command("migrate", verbosity=0)
@@ -938,6 +939,15 @@ def test_refresh_preserves_outcome_when_client_close_fails(
     class Transport(httpx.MockTransport):
         async def aclose(self):
             raise RuntimeError("synthetic close failure")
+
+    if warning_fails:
+        warning = releases.logger.warning
+
+        def broken_warning(message):
+            warning(message)
+            raise OSError("synthetic logging failure")
+
+        monkeypatch.setattr(releases.logger, "warning", broken_warning)
 
     factory = httpx.AsyncClient
     monkeypatch.setattr(

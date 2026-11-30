@@ -290,7 +290,11 @@ def refresh(data, force=False):
             try:
                 runner.run(client.aclose())
             except Exception:
-                logger.warning("Inventory release HTTP client close failed")
+                try:
+                    logger.warning("Inventory release HTTP client close failed")
+                except Exception:
+                    # A broken logging handler must not mask the refresh outcome.
+                    pass
 
         cleanup.callback(close_client)
 

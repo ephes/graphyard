@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve inventory release refresh results and original errors when HTTP
+  cleanup and its warning both fail.
 - Reject unexpected tar data after the Rust release pack members, including
   payloads in an appended gzip member.
 - Recover interrupted Rust release pack publication on the next pack for the
