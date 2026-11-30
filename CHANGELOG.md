@@ -4,6 +4,8 @@
 
 - Stage and verify the Rust agent release archive and checksum before publishing
   them. Restore the previous output if publishing the checksum fails.
+- Stream Rust agent release packing, verification and SHA-256 hashing in
+  bounded chunks while preserving the deterministic archive bytes.
 
 - Limit the inventory Versions page to reports referenced by the applications
   and packages categories, preserving historical evidence and Homebrew rows.

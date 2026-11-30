@@ -25,7 +25,6 @@ import argparse
 import fcntl
 import gzip
 import hashlib
-import io
 import json
 import os
 import re
@@ -37,6 +36,7 @@ from pathlib import Path
 
 PACKAGE = "graphyard-agent"
 TAG_PREFIX = "agent-rs-v"
+PACK_CHUNK_SIZE = 64 * 1024
 
 # Semantic Versioning 2.0.0 (the regex of semver.org without build metadata:
 # a `+` in the tag would end up in the release download URL).
@@ -170,63 +170,75 @@ def archive_name(version: str, target: str) -> str:
     return f"{PACKAGE}-{version}-{target}.tar.gz"
 
 
-def _tar_member(
-    name: str, data: bytes, mode: int, mtime: int
-) -> tuple[tarfile.TarInfo, io.BytesIO]:
-    info = tarfile.TarInfo(name)
-    info.size = len(data)
-    info.mode = mode
-    info.mtime = mtime
-    info.uid = info.gid = 0
-    info.uname = info.gname = "root"
-    info.type = tarfile.REGTYPE
-    return info, io.BytesIO(data)
+def _pack_members(binary: Path, license_path: Path) -> dict[str, tuple[Path, int]]:
+    return {"LICENSE": (license_path, 0o644), PACKAGE: (binary, 0o755)}
 
 
-def build_archive(binary: bytes, license_text: bytes, mtime: int) -> bytes:
-    """Deterministic tar.gz with `LICENSE` (0644) and `graphyard-agent` (0755)."""
-    tar_bytes = io.BytesIO()
-    with tarfile.open(
-        fileobj=tar_bytes, mode="w", format=tarfile.GNU_FORMAT
-    ) as archive:
-        for name, data, mode in (
-            ("LICENSE", license_text, 0o644),
-            (PACKAGE, binary, 0o755),
-        ):
-            archive.addfile(*_tar_member(name, data, mode, mtime))
-    compressed = io.BytesIO()
-    # filename="" and a fixed mtime keep the gzip header reproducible.
-    with gzip.GzipFile(
-        filename="", mode="wb", fileobj=compressed, compresslevel=9, mtime=mtime
-    ) as gz:
-        gz.write(tar_bytes.getvalue())
-    return compressed.getvalue()
+def build_archive(
+    archive_path: Path, binary: Path, license_path: Path, mtime: int
+) -> None:
+    """Stream a deterministic tar.gz with LICENSE and graphyard-agent."""
+    with (
+        archive_path.open("wb") as output,
+        gzip.GzipFile(
+            filename="", mode="wb", fileobj=output, compresslevel=9, mtime=mtime
+        ) as compressed,
+        tarfile.open(
+            fileobj=compressed, mode="w|", format=tarfile.GNU_FORMAT
+        ) as archive,
+    ):
+        for name, (path, mode) in _pack_members(binary, license_path).items():
+            with path.open("rb") as source:
+                info = tarfile.TarInfo(name)
+                info.size = os.fstat(source.fileno()).st_size
+                info.mode = mode
+                info.mtime = mtime
+                info.uid = info.gid = 0
+                info.uname = info.gname = "root"
+                archive.addfile(info, source)
 
 
-def verify_archive(data: bytes, binary: bytes, license_text: bytes) -> None:
-    """Read the archive back: exactly the two files, contents and modes."""
-    expected = {"LICENSE": (license_text, 0o644), PACKAGE: (binary, 0o755)}
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-        members = archive.getmembers()
-        names = [member.name for member in members]
-        if sorted(names) != sorted(expected):
-            raise CheckError(f"archive members {names}, expected {sorted(expected)}")
-        for member in members:
-            content, mode = expected[member.name]
+def verify_archive(archive_path: Path, binary: Path, license_path: Path) -> None:
+    """Compare each member to its source as the tar stream passes."""
+    expected = _pack_members(binary, license_path)
+    with (
+        gzip.open(archive_path, "rb") as compressed,
+        tarfile.open(fileobj=compressed, mode="r|") as archive,
+    ):
+        for member in archive:
+            if member.name not in expected:
+                raise CheckError(f"unexpected or repeated archive member {member.name}")
+            path, mode = expected.pop(member.name)
             if not member.isreg() or member.mode != mode:
                 raise CheckError(
                     f"archive member {member.name} has mode {oct(member.mode)}"
                 )
             extracted = archive.extractfile(member)
-            if extracted is None or extracted.read() != content:
-                raise CheckError(
-                    f"archive member {member.name} differs from its source"
-                )
+            if extracted is None:
+                raise CheckError(f"could not read archive member {member.name}")
+            with extracted, path.open("rb") as source:
+                while True:
+                    chunk = extracted.read(PACK_CHUNK_SIZE)
+                    if chunk != source.read(PACK_CHUNK_SIZE):
+                        raise CheckError(
+                            f"archive member {member.name} differs from its source"
+                        )
+                    if not chunk:
+                        break
+        if expected:
+            raise CheckError(f"archive missing members {sorted(expected)}")
+        # Tar iteration stops at its end marker. Reach gzip EOF to check its trailer.
+        while compressed.read(PACK_CHUNK_SIZE):
+            pass
 
 
-def checksum_line(data: bytes, name: str) -> str:
+def checksum_line(archive_path: Path) -> str:
     """`sha256sum` output format: `<hex>  <name>\\n`."""
-    return f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+    digest = hashlib.sha256()
+    with archive_path.open("rb") as archive:
+        for chunk in iter(lambda: archive.read(PACK_CHUNK_SIZE), b""):
+            digest.update(chunk)
+    return f"{digest.hexdigest()}  {archive_path.name}\n"
 
 
 def publish_pack(staged_archive: Path, staged_checksum: Path, out_dir: Path) -> None:
@@ -260,19 +272,19 @@ def publish_pack(staged_archive: Path, staged_checksum: Path, out_dir: Path) -> 
 
 
 def pack_release(
-    out_dir: Path, name: str, binary: bytes, license_text: bytes, mtime: int
+    out_dir: Path, name: str, binary: Path, license_path: Path, mtime: int
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".pack-", dir=out_dir) as staging:
         archive = Path(staging) / name
         checksum = archive.with_name(f"{name}.sha256")
-        data = build_archive(binary, license_text, mtime)
-        archive.write_bytes(data)
-        checksum.write_text(checksum_line(data, name), encoding="utf-8")
-        staged_data = archive.read_bytes()
-        verify_archive(staged_data, binary, license_text)
-        if checksum.read_bytes() != checksum_line(staged_data, name).encode("utf-8"):
-            raise CheckError(f"staged checksum does not match {name}")
+        build_archive(archive, binary, license_path, mtime)
+        verify_archive(archive, binary, license_path)
+        line = checksum_line(archive).encode("utf-8")
+        checksum.write_bytes(line)
+        with checksum.open("rb") as staged_checksum:
+            if staged_checksum.read(len(line) + 1) != line:
+                raise CheckError(f"staged checksum does not match {name}")
         publish_pack(archive, checksum, out_dir)
 
 
@@ -355,12 +367,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise CheckError(f"--version {args.version!r} is not semver")
             if not TARGET.fullmatch(args.target):
                 raise CheckError(f"--target {args.target!r} is not a target triple")
-            binary = args.binary.read_bytes()
-            license_text = args.license.read_bytes()
             name = archive_name(args.version, args.target)
-            pack_release(args.out_dir, name, binary, license_text, args.mtime)
+            pack_release(args.out_dir, name, args.binary, args.license, args.mtime)
             print(name)
-    except (CheckError, OSError) as error:
+    except (CheckError, OSError, EOFError, tarfile.TarError) as error:
         print(f"release check failed: {error}", file=sys.stderr)
         return 1
     return 0

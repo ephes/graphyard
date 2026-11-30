@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import io
 import json
 import os
 import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from random import Random
 from types import ModuleType
 
 import pytest
@@ -178,14 +178,26 @@ def test_version_output_must_name_version_and_commit(checks: ModuleType) -> None
 
 
 def test_archive_is_deterministic_and_holds_binary_and_license(
-    checks: ModuleType,
+    checks: ModuleType, tmp_path: Path
 ) -> None:
-    binary, license_text = b"\x7fELF binary", b"MIT License\n"
-    first = checks.build_archive(binary, license_text, 1_700_000_000)
-    assert first == checks.build_archive(binary, license_text, 1_700_000_000)
-    assert first != checks.build_archive(binary, license_text, 1_700_000_001)
-    checks.verify_archive(first, binary, license_text)
-    with tarfile.open(fileobj=io.BytesIO(first), mode="r:gz") as archive:
+    binary = tmp_path / "graphyard-agent"
+    binary.write_bytes(b"\x7fELF binary")
+    license_path = tmp_path / "LICENSE"
+    license_path.write_bytes(b"MIT License\n")
+    packed = tmp_path / "archive.tar.gz"
+    checks.build_archive(packed, binary, license_path, 1_700_000_000)
+    # Exact output of the former in-memory packer using these inputs.
+    legacy = bytes.fromhex(
+        "1f8b080000f1536502ffedd3310e82401040d1ad3dc55ec064c159f700061312b4d"
+        "10bac4a9006cc82059557172d29b08284f85f33c9ccb43f4b77c9f194a82999de"
+        "56e43b7bc3694c242a121b8b73463efbc858eb94366a06cfa6f5416b15eaba1df"
+        "bfb755fa8437ad65979cdab265f29fc9d22f8c7bdf3e1b6f6455eb593f5efac1de"
+        "97f33e83fb656e87f0eaf24dbeb4b59f9d011030000000000000000000000c002"
+        "bd019d1fe29e00280000"
+    )
+    assert packed.read_bytes() == legacy
+    checks.verify_archive(packed, binary, license_path)
+    with tarfile.open(packed, mode="r:gz") as archive:
         members = {member.name: member for member in archive.getmembers()}
     assert set(members) == {"LICENSE", "graphyard-agent"}
     assert members["graphyard-agent"].mode == 0o755
@@ -193,8 +205,12 @@ def test_archive_is_deterministic_and_holds_binary_and_license(
     assert {(m.uid, m.gid, m.uname, m.gname, m.mtime) for m in members.values()} == {
         (0, 0, "root", "root", 1_700_000_000)
     }
+
+    checks.build_archive(packed, binary, license_path, 1_700_000_001)
+    assert packed.read_bytes() != legacy
+    binary.write_bytes(b"other")
     with pytest.raises(checks.CheckError, match="differs from its source"):
-        checks.verify_archive(first, b"other", license_text)
+        checks.verify_archive(packed, binary, license_path)
     assert checks.archive_name("0.1.0", "x86_64-unknown-linux-gnu") == (
         "graphyard-agent-0.1.0-x86_64-unknown-linux-gnu.tar.gz"
     )
@@ -302,6 +318,49 @@ def test_pack_recovers_when_checksum_publication_fails(
     with tarfile.open(archive, mode="r:gz") as packed:
         member = packed.extractfile("graphyard-agent")
         assert member is not None and member.read() == b"new binary"
+
+
+def test_pack_streams_large_binary_and_verification(
+    checks: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    binary, out, args = pack_args(tmp_path)
+    random = Random(237)
+    with binary.open("wb") as source:
+        for _ in range(32):
+            source.write(random.randbytes(256 * 1024))
+
+    path_open = Path.open
+    extract_read = tarfile.ExFileObject.read
+
+    def open_with_bounded_reads(path, *args, **kwargs):
+        file = path_open(path, *args, **kwargs)
+        if file.mode == "rb" and (path == binary or path.name.endswith(".tar.gz")):
+            read = file.read
+
+            def bounded_read(size=-1):
+                assert 0 <= size <= 1024 * 1024, f"{path.name} read must be bounded"
+                return read(size)
+
+            file.read = bounded_read
+        return file
+
+    def bounded_extract_read(file, size=-1):
+        assert 0 <= size <= 1024 * 1024, "archive member read must be bounded"
+        return extract_read(file, size)
+
+    monkeypatch.setattr(tarfile.ExFileObject, "read", bounded_extract_read)
+    archive = out / checks.archive_name("0.1.0", "x86_64-unknown-linux-gnu")
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", open_with_bounded_reads)
+        assert checks.main(["pack", *args]) == 0
+    first = archive.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", open_with_bounded_reads)
+        assert checks.main(["pack", *args]) == 0
+    assert archive.read_bytes() == first
+    assert archive.with_name(f"{archive.name}.sha256").read_text(encoding="utf-8") == (
+        f"{hashlib.sha256(first).hexdigest()}  {archive.name}\n"
+    )
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX shell script fake")
