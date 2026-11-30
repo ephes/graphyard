@@ -599,6 +599,13 @@ not on `main` on GitHub, a non-empty output directory and an untagged
 | `smoke` | `graphyard-agent --version` prints exactly `graphyard-agent <version> (<build commit>)` and exits 0 |
 | `pack` | deterministic `graphyard-agent-<version>-x86_64-unknown-linux-gnu.tar.gz` (`graphyard-agent` 0755 and `LICENSE` 0644 at the root, root:root, commit time as mtime) and its `.sha256` in `sha256sum` format, checked with `sha256sum --check` |
 
+   Standalone `pack` validates the staged archive and checksum inside
+   `--out-dir` before updating their final names. Pack writers to the same
+   directory serialize publication. If the checksum rename fails, `pack`
+   restores the previous archive or removes the new one for a first pack.
+   Readers should open the pair after `pack` exits successfully, because the
+   two final names are updated by separate renames.
+
 Both jobs run with `--network none`, no mounts, and memory, process and time
 limits. The checks and build containers have distinct names that include the
 same invocation ID as the temporary images. Each Docker create has a 60-second

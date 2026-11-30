@@ -221,7 +221,7 @@ def test_cli_version_and_tag(tmp_path: Path) -> None:
     assert "release check failed: tag 'agent-rs-v0.2.0'" in result.stderr
 
 
-def test_cli_pack_writes_archive_and_sha256sum_line(tmp_path: Path) -> None:
+def pack_args(tmp_path: Path) -> tuple[Path, Path, list[str]]:
     binary = tmp_path / "graphyard-agent"
     binary.write_bytes(b"binary")
     license_path = tmp_path / "LICENSE"
@@ -243,6 +243,11 @@ def test_cli_pack_writes_archive_and_sha256sum_line(tmp_path: Path) -> None:
         "--out-dir",
         str(out),
     ]
+    return binary, out, args
+
+
+def test_cli_pack_writes_archive_and_sha256sum_line(tmp_path: Path) -> None:
+    _, out, args = pack_args(tmp_path)
     result = run_script("pack", *args)
     name = "graphyard-agent-0.1.0-x86_64-unknown-linux-gnu.tar.gz"
     assert (result.returncode, result.stdout) == (0, f"{name}\n")
@@ -250,6 +255,53 @@ def test_cli_pack_writes_archive_and_sha256sum_line(tmp_path: Path) -> None:
     assert (out / f"{name}.sha256").read_text(encoding="utf-8") == (
         f"{hashlib.sha256(data).hexdigest()}  {name}\n"
     )
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_pack_recovers_when_checksum_publication_fails(
+    checks: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, existing: bool
+) -> None:
+    binary, out, args = pack_args(tmp_path)
+    name = checks.archive_name("0.1.0", "x86_64-unknown-linux-gnu")
+    archive = out / name
+    checksum = out / f"{name}.sha256"
+    previous = {}
+    if existing:
+        assert checks.main(["pack", *args]) == 0
+        previous = {path: path.read_bytes() for path in out.iterdir()}
+    binary.write_bytes(b"new binary")
+
+    replace = Path.replace
+    write_text = Path.write_text
+
+    def fail_replace(path, target):
+        if target == checksum:
+            raise OSError("injected checksum publication failure")
+        return replace(path, target)
+
+    def fail_write_text(path, *args, **kwargs):
+        if path == checksum:
+            raise OSError("injected checksum publication failure")
+        return write_text(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", fail_replace)
+        # The former direct publication hits the same failure without a rename.
+        patch.setattr(Path, "write_text", fail_write_text)
+        try:
+            status = checks.main(["pack", *args])
+        except OSError:
+            status = 1
+        assert status == 1
+
+    assert {path: path.read_bytes() for path in out.iterdir()} == previous
+    assert checks.main(["pack", *args]) == 0
+    assert checksum.read_text(encoding="utf-8") == (
+        f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {name}\n"
+    )
+    with tarfile.open(archive, mode="r:gz") as packed:
+        member = packed.extractfile("graphyard-agent")
+        assert member is not None and member.read() == b"new binary"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX shell script fake")

@@ -22,14 +22,17 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import fcntl
 import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 PACKAGE = "graphyard-agent"
@@ -226,6 +229,53 @@ def checksum_line(data: bytes, name: str) -> str:
     return f"{hashlib.sha256(data).hexdigest()}  {name}\n"
 
 
+def publish_pack(staged_archive: Path, staged_checksum: Path, out_dir: Path) -> None:
+    archive = out_dir / staged_archive.name
+    checksum = out_dir / staged_checksum.name
+
+    # Serialize pack writers without adding a file to the output directory.
+    dir_fd = os.open(out_dir, os.O_RDONLY)
+    try:
+        fcntl.flock(dir_fd, fcntl.LOCK_EX)
+        backup = staged_archive.parent / "previous-archive"
+        try:
+            os.link(archive, backup, follow_symlinks=False)
+        except FileNotFoundError:
+            had_archive = False
+        else:
+            had_archive = True
+
+        staged_archive.replace(archive)
+        try:
+            staged_checksum.replace(checksum)
+        except OSError:
+            # The failed rename leaves the previous checksum in place.
+            if had_archive:
+                backup.replace(archive)
+            else:
+                archive.unlink()
+            raise
+    finally:
+        os.close(dir_fd)
+
+
+def pack_release(
+    out_dir: Path, name: str, binary: bytes, license_text: bytes, mtime: int
+) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".pack-", dir=out_dir) as staging:
+        archive = Path(staging) / name
+        checksum = archive.with_name(f"{name}.sha256")
+        data = build_archive(binary, license_text, mtime)
+        archive.write_bytes(data)
+        checksum.write_text(checksum_line(data, name), encoding="utf-8")
+        staged_data = archive.read_bytes()
+        verify_archive(staged_data, binary, license_text)
+        if checksum.read_bytes() != checksum_line(staged_data, name).encode("utf-8"):
+            raise CheckError(f"staged checksum does not match {name}")
+        publish_pack(archive, checksum, out_dir)
+
+
 def _objdump(binary: Path) -> str:
     texts = []
     for flag in ("-T", "-p"):
@@ -308,15 +358,9 @@ def main(argv: list[str] | None = None) -> int:
             binary = args.binary.read_bytes()
             license_text = args.license.read_bytes()
             name = archive_name(args.version, args.target)
-            data = build_archive(binary, license_text, args.mtime)
-            verify_archive(data, binary, license_text)
-            args.out_dir.mkdir(parents=True, exist_ok=True)
-            (args.out_dir / name).write_bytes(data)
-            (args.out_dir / f"{name}.sha256").write_text(
-                checksum_line(data, name), encoding="utf-8"
-            )
+            pack_release(args.out_dir, name, binary, license_text, args.mtime)
             print(name)
-    except CheckError as error:
+    except (CheckError, OSError) as error:
         print(f"release check failed: {error}", file=sys.stderr)
         return 1
     return 0

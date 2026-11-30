@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stage and verify the Rust agent release archive and checksum before publishing
+  them. Restore the previous output if publishing the checksum fails.
+
 - Limit the inventory Versions page to reports referenced by the applications
   and packages categories, preserving historical evidence and Homebrew rows.
 - Show Python package comparisons from a failed application probe as unknown
