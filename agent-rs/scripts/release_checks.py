@@ -241,32 +241,65 @@ def checksum_line(archive_path: Path) -> str:
     return f"{digest.hexdigest()}  {archive_path.name}\n"
 
 
+def _recover_pack(pending: Path, archive: Path, checksum: Path) -> None:
+    """Settle one previous publication while holding the output directory lock."""
+    staged_archive = pending / archive.name
+    staged_checksum = pending / checksum.name
+    backup = pending / "previous-archive"
+    replacement = pending / "next-archive"
+    owned = (staged_archive, staged_checksum, backup, replacement)
+    if pending.is_symlink():
+        raise CheckError(f"unexpected pack recovery path: {pending}")
+    try:
+        entries = set(pending.iterdir())
+    except FileNotFoundError:
+        return
+    if entries.difference(owned):
+        raise CheckError(f"unexpected files in pack recovery directory: {pending}")
+
+    if staged_archive in entries and staged_checksum in entries:
+        try:
+            current = archive.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            # Only roll back the exact archive installed by this publication.
+            # A missing staged checksum means its rename already committed the pair.
+            if os.path.samestat(current, staged_archive.lstat()):
+                if backup in entries:
+                    backup.replace(archive)
+                else:
+                    archive.unlink()
+
+    for path in owned:
+        path.unlink(missing_ok=True)
+    pending.rmdir()
+
+
 def publish_pack(staged_archive: Path, staged_checksum: Path, out_dir: Path) -> None:
     archive = out_dir / staged_archive.name
     checksum = out_dir / staged_checksum.name
+    pending = out_dir / f".{archive.name}.pack"
 
     # Serialize pack writers without adding a file to the output directory.
     dir_fd = os.open(out_dir, os.O_RDONLY)
     try:
         fcntl.flock(dir_fd, fcntl.LOCK_EX)
-        backup = staged_archive.parent / "previous-archive"
+        _recover_pack(pending, archive, checksum)
+        staging = staged_archive.parent
+        # Keep a link to the new inode so recovery can recognize it after rename.
+        os.link(staged_archive, staging / "next-archive")
         try:
-            os.link(archive, backup, follow_symlinks=False)
+            os.link(archive, staging / "previous-archive", follow_symlinks=False)
         except FileNotFoundError:
-            had_archive = False
-        else:
-            had_archive = True
+            pass
 
-        staged_archive.replace(archive)
+        staging.rename(pending)
         try:
-            staged_checksum.replace(checksum)
-        except OSError:
-            # The failed rename leaves the previous checksum in place.
-            if had_archive:
-                backup.replace(archive)
-            else:
-                archive.unlink()
-            raise
+            (pending / "next-archive").replace(archive)
+            (pending / checksum.name).replace(checksum)
+        finally:
+            _recover_pack(pending, archive, checksum)
     finally:
         os.close(dir_fd)
 

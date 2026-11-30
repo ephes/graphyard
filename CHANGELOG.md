@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recover interrupted Rust release pack publication on the next pack for the
+  same archive name, preserving a completed pair and rolling back a partial one.
 - Stage and verify the Rust agent release archive and checksum before publishing
   them. Restore the previous output if publishing the checksum fails.
 - Stream Rust agent release packing, verification and SHA-256 hashing in

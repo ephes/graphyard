@@ -605,9 +605,12 @@ compute its SHA-256. The tar and gzip headers and checksum format stay
 deterministic. Pack validates the staged pair inside `--out-dir` before
 updating the final names. Pack writers to the same directory serialize
 publication. If the checksum rename fails, `pack` restores the previous
-archive or removes the new one for a first pack. Readers should open the pair
-after `pack` exits successfully, because the final names are updated by
-separate renames.
+archive or removes the new one for a first pack. If a process exits during
+publication, the next `pack` for that archive name recovers under the same lock.
+It rolls back an archive installed without its checksum, preserves a pair
+whose checksum was already installed, and clears the recovery directory.
+Readers should open the pair after `pack` exits successfully, because the final
+names are updated by separate renames.
 
 Both jobs run with `--network none`, no mounts, and memory, process and time
 limits. The checks and build containers have distinct names that include the
