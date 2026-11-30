@@ -29,7 +29,7 @@ use graphyard_core::logline::escape_log_value;
 use graphyard_core::settings::Settings;
 use graphyard_influx::QueryClient;
 
-use crate::app::{SHUTDOWN_GRACE, open_verified, print_stderr, print_stdout};
+use crate::app::{SHUTDOWN_GRACE, database_close_error, open_verified, print_stderr, print_stdout};
 use crate::cli::EvaluateConditionsArgs;
 use crate::collectors::InfluxSamples;
 use crate::runs::{SystemClock, run_conditions};
@@ -73,13 +73,18 @@ async fn evaluate(
     )
     .await;
     // Every statement has completed; close the connection before reporting.
-    store.close();
+    let closed = store.close();
     match run {
         Ok(run) if condition_id.is_some() && run.total == 0 => {
             print_stderr("CommandError: No matching enabled condition.");
             ExitCode::FAILURE
         }
         Ok(run) => {
+            if run.failed == 0
+                && let Err(err) = closed
+            {
+                return database_close_error(err);
+            }
             let (summary, failure) = report(&run);
             print_stdout(&summary);
             match failure {

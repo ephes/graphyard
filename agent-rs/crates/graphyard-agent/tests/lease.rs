@@ -175,8 +175,8 @@ async fn pending_sweep_skips_full_config_reads_for_an_intervening_lease() {
     );
     assert_eq!(second.unwrap().total, 1);
     assert_eq!(other.calls.load(Ordering::SeqCst), 1);
-    a.close();
-    b.close();
+    a.close().unwrap();
+    b.close().unwrap();
 }
 
 #[tokio::test]
@@ -200,7 +200,7 @@ async fn due_sweep_pages_in_name_order_with_one_horizon() {
         .unwrap();
     assert_eq!(run.total, 130);
     assert_eq!(*collector.names.lock().unwrap(), names);
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -231,8 +231,8 @@ async fn live_collector_outlasts_short_interval_without_a_second_execution() {
     assert_eq!(first.unwrap().total, 1);
     assert_eq!(second.unwrap().total, 0);
     assert_eq!(collector.calls.load(Ordering::SeqCst), 1);
-    a.close();
-    b.close();
+    a.close().unwrap();
+    b.close().unwrap();
 }
 
 #[tokio::test]
@@ -269,8 +269,8 @@ async fn abandoned_collection_is_claimable_only_after_its_persisted_lease() {
         1
     );
     assert_eq!(collector.calls.load(Ordering::SeqCst), 2);
-    a.close();
-    b.close();
+    a.close().unwrap();
+    b.close().unwrap();
 }
 
 #[tokio::test]
@@ -307,7 +307,7 @@ async fn renewal_delayed_until_expiry_cancels_collection_and_leaves_the_slot_due
         1
     );
     assert_eq!(collector.calls.load(Ordering::SeqCst), 2);
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -355,7 +355,7 @@ async fn completion_delayed_until_expiry_leaves_the_slot_due() {
         1
     );
     assert_eq!(collector.calls.load(Ordering::SeqCst), 2);
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -427,8 +427,8 @@ async fn renewal_and_completion_cannot_extend_or_publish_a_replacement_claim() {
             .await
             .unwrap()
     );
-    store.close();
-    other.close();
+    store.close().unwrap();
+    other.close().unwrap();
 }
 
 #[tokio::test]
@@ -471,7 +471,7 @@ async fn a_truthy_but_decoded_disabled_flag_fences_lease_writes() {
         .unwrap();
     assert_eq!((admitted, renewed, published), (false, false, false));
     assert_eq!(schedule(&db), 103);
-    store.close();
+    store.close().unwrap();
 }
 
 /// Records the config each execution received.
@@ -547,7 +547,7 @@ async fn claim_refuses_a_definition_edited_after_load() {
         *collector.0.lock().unwrap(),
         vec![json!({"url": "http://127.0.0.1:9/new", "bearer_token": "new-token"})]
     );
-    store.close();
+    store.close().unwrap();
 }
 
 fn edit_and_revert(db: &TestDb) {
@@ -594,7 +594,7 @@ async fn edits_and_reverts_fence_claim_and_renewal() {
         .remove(0)
         .claim_identity();
     assert!(store.claim_due_spec(current, 103, 103, 106).await.unwrap());
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -632,7 +632,7 @@ async fn edits_and_reverts_fence_inflight_completion() {
             1
         );
         assert_eq!(db.count("pipeline_heartbeat"), 1);
-        store.close();
+        store.close().unwrap();
     }
 }
 
@@ -730,6 +730,6 @@ async fn a_reader_held_through_expiry_cannot_delay_a_checked_lease_write_past_th
             db.value("metric_collection_spec", "synthetic", "last_run_at"),
             rusqlite::types::Value::Null
         );
-        store.close();
+        store.close().unwrap();
     }
 }

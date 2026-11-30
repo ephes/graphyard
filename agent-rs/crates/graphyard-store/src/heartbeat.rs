@@ -293,8 +293,8 @@ mod tests {
             assert_eq!(fresh.2, "{\"count\": 4}");
             assert_eq!(fresh.3, "2026-11-08 12:02:00");
             assert_eq!(fresh.4.as_deref(), Some("2026-11-08 12:02:00"));
-            older.close();
-            newer.close();
+            older.close().unwrap();
+            newer.close().unwrap();
         }
     }
 

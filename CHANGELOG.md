@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Check each InfluxDB v3 SQL row's metric in the Python and Rust decoders.
+  A missing or conflicting metric fails the complete response.
+
+- Return Python's datetime `OverflowError` when a Rust microsecond delta exceeds
+  the arithmetic or calendar range.
+
+- Report a Rust SQLite actor panic to every closer and fail an otherwise
+  successful CLI exit, even if the operation caller was cancelled.
+
+- Wait for the Rust SQLite actor and its connection to retire on every
+  `Store::close` call, including concurrent calls across clones.
+
 - Filter macOS application bundles by name before building display rows, keeping
   observed and matching totals and scan diagnostics.
 

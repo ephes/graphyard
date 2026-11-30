@@ -192,7 +192,7 @@ async fn rejected_write(first: FirstWrite, category: &str) {
     assert!(bodies[0].contains("subject_id=failed,"), "{bodies:?}");
     assert!(bodies[1].contains("subject_id=sibling,"), "{bodies:?}");
     assert_eq!(source.requests(), ["GET /value", "GET /value"]);
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -257,5 +257,5 @@ async fn registry_failure_after_ack_is_atomic_and_does_not_replay_write() {
     let bodies = influx.bodies();
     assert_eq!(bodies.len(), 3);
     assert!(bodies[2].contains("subject_id=failed,"), "{bodies:?}");
-    store.close();
+    store.close().unwrap();
 }

@@ -56,6 +56,7 @@ _AUTO_TIMESTAMP_MAX = datetime(2262, 4, 11, 23, 39, 59, 999999, tzinfo=UTC)
 
 _SUBJECT_ID_PATTERN = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
 _DIMENSION_VALUE_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+_QUERY_SELECTION_MISMATCH = "InfluxDB query result does not match selection"
 _RESERVED_TAG_KEYS = {
     "metric",
     "host",
@@ -724,9 +725,7 @@ def _validate_query_selection(
             or not (start <= sample.ts < stop)
             or any(dimensions.get(key) != value for key, value in filters)
         ):
-            raise InfluxConfigurationError(
-                "InfluxDB query result does not match selection"
-            )
+            raise InfluxConfigurationError(_QUERY_SELECTION_MISMATCH)
     return samples
 
 
@@ -1034,12 +1033,17 @@ def _query_range_v3_sql(
         except (TypeError, ValueError, OverflowError):
             raise InfluxConfigurationError("Invalid InfluxDB query timestamp") from None
 
+        value = _parse_query_value(row_value)
+        metric = str(row["metric"]) if "metric" in row else None
+        if metric is None or metric != metric_name:
+            raise InfluxConfigurationError(_QUERY_SELECTION_MISMATCH)
+
         samples.append(
             MetricSample(
                 ts=ts,
-                value=_parse_query_value(row_value),
+                value=value,
                 host=str(row.get("host", "")),
-                metric=str(row.get("metric", "")),
+                metric=metric,
                 service=(
                     str(row.get("service")) if row.get("service") is not None else None
                 ),

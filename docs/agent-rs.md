@@ -340,6 +340,10 @@ carry-forward anchor. See [Condition Evaluation](../README.md#condition-evaluati
 and [Response privacy](../README.md#response-privacy) for configuration and web
 response storage policy.
 
+The Rust agent's Python-compatible datetime addition returns
+`OverflowError("date value out of range")` for arithmetic overflow or a result
+outside years 1 through 9999, including with full-width microsecond deltas.
+
 ### Query selection admission
 
 `QueryClient::query_range` requires `start < stop` before dispatch in `v2`,
@@ -352,6 +356,11 @@ responses and differing unfiltered dimensions remain valid. Evaluation failures
 retain the previous observed value. The parity corpus supplies matching filter
 dimensions explicitly; the selection regressions separately inject mismatched
 rows, including a valid prefix followed by invalid evidence.
+
+The v3 SQL decoders also check metric evidence before constructing each sample.
+Every row must supply a `metric` member. Comparison uses the existing Python
+string conversion for present values, so JSON `null` matches only the literal
+requested name `None`. One missing or conflicting member fails the response.
 
 Rust Flux queries and v2-compatible writers return a fixed `ValueError` when an
 invalid `Authorization` header value is rejected. This applies to HTTP writes

@@ -1061,7 +1061,7 @@
        "application/json"
       ]
      ],
-     "body": "[{\"time\": \"2026-10-21T11:00:00.123456789Z\", \"value\": 1}, {\"time\": \"2026-10-21T13:00:00+02:00\", \"value\": 2}, {\"time\": \"2026-10-21\", \"value\": 3}, {\"time\": \"2026-10-21T11:00:00ZZ\", \"value\": 4}, {\"time\": \"2026-10-21 11:00:00.5\", \"value\": 5}]"
+     "body": "[{\"time\": \"2026-10-21T11:00:00.123456789Z\", \"value\": 1, \"metric\": \"host.disk_usage\"}, {\"time\": \"2026-10-21T13:00:00+02:00\", \"value\": 2, \"metric\": \"host.disk_usage\"}, {\"time\": \"2026-10-21\", \"value\": 3, \"metric\": \"host.disk_usage\"}, {\"time\": \"2026-10-21T11:00:00ZZ\", \"value\": 4, \"metric\": \"host.disk_usage\"}, {\"time\": \"2026-10-21 11:00:00.5\", \"value\": 5, \"metric\": \"host.disk_usage\"}]"
     }
    ],
    "settings": {

@@ -10,8 +10,8 @@ use common::{
 };
 use graphyard_core::utc::UtcDateTime;
 use graphyard_influx::QueryRange;
-use graphyard_influx::sql::sql_query;
-use serde_json::Value;
+use graphyard_influx::sql::{sql_query, sql_samples};
+use serde_json::{Value, json};
 
 fn fixture() -> Value {
     load(include_str!("../../../fixtures/sql_v3.json"))
@@ -57,6 +57,39 @@ fn sql_text_matches_python() {
             }
         }
     }
+}
+
+#[test]
+fn sql_decoder_requires_a_matching_metric_in_every_row() {
+    let matching = json!({"time": "2026-03-04T11:59:59Z", "value": 1, "metric": "cpu"});
+    let missing = json!({"time": "2026-03-04T11:59:59Z", "value": 2});
+    let null_metric = json!({"time": "2026-03-04T11:59:59Z", "value": 2, "metric": null});
+    let conflicting = json!({"time": "2026-03-04T11:59:59Z", "value": 3, "metric": "foreign"});
+    assert_eq!(
+        sql_samples(&json!([matching]), "cpu").unwrap()[0].metric,
+        "cpu"
+    );
+    for (rows, metric) in [
+        (json!([matching, missing, conflicting]), "cpu"),
+        (json!([matching, missing]), "cpu"),
+        (json!([matching, conflicting]), "cpu"),
+        (json!([missing]), ""),
+        (json!([null_metric]), "cpu"),
+    ] {
+        let err = sql_samples(&rows, metric).expect_err("invalid metric evidence");
+        assert_eq!(err.python_class(), "InfluxConfigurationError");
+        assert_eq!(
+            err.to_string(),
+            "InfluxDB query result does not match selection"
+        );
+    }
+
+    assert_eq!(
+        sql_samples(&json!([null_metric]), "None").unwrap()[0].metric,
+        "None"
+    );
+    let numeric = json!([{"time": "2026-03-04T11:59:59Z", "value": 1, "metric": 42}]);
+    assert_eq!(sql_samples(&numeric, "42").unwrap()[0].metric, "42");
 }
 
 /// Cases where Rust diverges on purpose (PLAN.md 2.4): the expected Rust

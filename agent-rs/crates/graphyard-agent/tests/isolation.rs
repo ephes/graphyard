@@ -122,7 +122,7 @@ async fn a_bad_spec_does_not_stop_later_specs() {
         .unwrap();
     assert_eq!(next.total, 0);
     assert_eq!(server.requests(), ["GET /value"]);
-    setup.store.close();
+    setup.store.close().unwrap();
 }
 
 /// The real collectors, except that `a crashing` raises.
@@ -173,7 +173,7 @@ async fn an_unexpected_collector_exception_is_isolated() {
     )
     .await
     .unwrap();
-    setup.store.close();
+    setup.store.close().unwrap();
     assert_eq!((run.total, run.failed), (2, 1));
     let spec = "metric_collection_spec";
     assert_eq!(setup.db.text(spec, "a crashing", "last_status"), "critical");
@@ -217,7 +217,7 @@ async fn the_spec_after_one_that_hits_its_deadline_still_runs() {
     let run = run_metric_specs(&setup.store, &setup.collectors, &SystemClock, true)
         .await
         .unwrap();
-    setup.store.close();
+    setup.store.close().unwrap();
     assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!((run.total, run.failed, run.ingested), (2, 1, 1));
     let spec = "metric_collection_spec";

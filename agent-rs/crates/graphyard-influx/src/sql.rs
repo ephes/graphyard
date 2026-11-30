@@ -92,8 +92,9 @@ const NON_TAG_COLUMNS: [&str; 12] = [
 ///
 /// # Errors
 /// `Invalid response from InfluxDB v3 query API` when the document is not a
-/// list; missing or malformed row/time/value evidence.
-pub fn sql_samples(rows: &Value, _metric_name: &str) -> Result<Vec<MetricSample>, QueryError> {
+/// list; missing or malformed row/time/value evidence; or a row whose
+/// metric column is absent or does not match after Python string conversion.
+pub fn sql_samples(rows: &Value, metric_name: &str) -> Result<Vec<MetricSample>, QueryError> {
     let Value::Array(rows) = rows else {
         return Err(QueryError::config(
             "Invalid response from InfluxDB v3 query API",
@@ -114,6 +115,11 @@ pub fn sql_samples(rows: &Value, _metric_name: &str) -> Result<Vec<MetricSample>
             .map_err(|_| invalid_time())?
             .ok_or_else(invalid_time)?;
         let value = sample_value(&py_str(value))?;
+        let metric = row
+            .get("metric")
+            .map(py_str)
+            .filter(|metric| metric == metric_name)
+            .ok_or_else(QueryError::selection_mismatch)?;
         let optional = |key: &str| present(key).map(py_str);
         let tags: Tags = row
             .iter()
@@ -124,7 +130,7 @@ pub fn sql_samples(rows: &Value, _metric_name: &str) -> Result<Vec<MetricSample>
             ts,
             value,
             host: row.get("host").map(py_str).unwrap_or_default(),
-            metric: row.get("metric").map_or_else(String::new, py_str),
+            metric,
             service: optional("service"),
             subject_type: optional("subject_type"),
             subject_id: optional("subject_id"),

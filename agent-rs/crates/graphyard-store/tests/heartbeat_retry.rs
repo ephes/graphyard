@@ -59,7 +59,7 @@ async fn a_lock_held_throughout_fails_after_three_attempts() {
     assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
     holder.execute_batch("ROLLBACK").unwrap();
     assert_eq!(heartbeat_count(&db), 0);
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -83,7 +83,7 @@ async fn a_lock_released_between_attempts_succeeds() {
 
     holder.join().unwrap();
     assert_eq!(heartbeat_count(&db), 1);
-    store.close();
+    store.close().unwrap();
 }
 
 #[tokio::test]
@@ -105,7 +105,7 @@ async fn other_errors_are_not_retried() {
     assert!(!err.is_database_locked());
     assert_eq!(err.to_string(), "day is out of range for month");
     assert!(started.elapsed() < Duration::from_millis(50));
-    store.close();
+    store.close().unwrap();
 }
 
 #[test]
