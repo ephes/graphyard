@@ -179,6 +179,42 @@ def test_query_range_v3_sql_selects_and_returns_dimension_columns(
     assert samples[0].tags == {"mountpoint": "/"}
 
 
+@pytest.mark.parametrize(
+    ("metric_name", "rows", "accepted"),
+    [
+        ("cpu", [{"metric": "cpu"}], True),
+        ("cpu", [{"metric": "cpu"}, {}, {"metric": "foreign"}], False),
+        ("cpu", [{"metric": "cpu"}, {"metric": "foreign"}], False),
+        ("", [{}], False),
+        ("cpu", [{"metric": None}], False),
+        ("None", [{"metric": None}], True),
+        ("42", [{"metric": 42}], True),
+    ],
+)
+def test_v3_sql_requires_a_matching_metric_in_every_row(
+    monkeypatch, settings, metric_name, rows, accepted
+):
+    settings.INFLUX_API_MODE = "v3"
+    settings.INFLUX_MEASUREMENT = "graphyard_metrics"
+    start = datetime(2026, 3, 4, 11, 0, tzinfo=UTC)
+    stop = datetime(2026, 3, 4, 12, 0, tzinfo=UTC)
+
+    async def read_rows(payload, headers):
+        return [{"time": "2026-03-04T11:59:59Z", "value": 1, **row} for row in rows]
+
+    monkeypatch.setattr(influx, "_read_v3_sql_rows", read_rows)
+    if accepted:
+        assert [s.metric for s in influx.query_range(metric_name, start, stop)] == [
+            metric_name
+        ]
+    else:
+        with pytest.raises(
+            influx.InfluxConfigurationError,
+            match="^InfluxDB query result does not match selection$",
+        ):
+            influx.query_range(metric_name, start, stop)
+
+
 def test_write_points_skips_invalid_points_in_batch(monkeypatch):
     captured: dict[str, int] = {"written": 0}
 

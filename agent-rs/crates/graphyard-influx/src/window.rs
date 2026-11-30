@@ -105,9 +105,7 @@ impl QueryRange {
                     .iter()
                     .any(|(key, value)| dimension(key) != Some(value.as_str()))
             {
-                return Err(QueryError::config(
-                    "InfluxDB query result does not match selection",
-                ));
+                return Err(QueryError::selection_mismatch());
             }
         }
         Ok(())

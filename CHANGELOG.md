@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check each InfluxDB v3 SQL row's metric in the Python and Rust decoders.
+  A missing or conflicting metric fails the complete response.
+
 - Return Python's datetime `OverflowError` when a Rust microsecond delta exceeds
   the arithmetic or calendar range.
 

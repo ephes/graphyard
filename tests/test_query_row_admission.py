@@ -91,7 +91,7 @@ def test_sql_nonobject_row_refuses_entire_response(monkeypatch, settings, row):
     settings.INFLUX_URL = "http://influx.invalid"
 
     async def rows(*args):
-        return [{"time": NOW.isoformat(), "value": 10}, row]
+        return [{"time": NOW.isoformat(), "value": 10, "metric": "m"}, row]
 
     monkeypatch.setattr(influx, "_read_v3_sql_rows", rows)
     with pytest.raises(influx.InfluxConfigurationError, match="Invalid.*row"):

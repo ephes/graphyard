@@ -357,6 +357,11 @@ retain the previous observed value. The parity corpus supplies matching filter
 dimensions explicitly; the selection regressions separately inject mismatched
 rows, including a valid prefix followed by invalid evidence.
 
+The v3 SQL decoders also check metric evidence before constructing each sample.
+Every row must supply a `metric` member. Comparison uses the existing Python
+string conversion for present values, so JSON `null` matches only the literal
+requested name `None`. One missing or conflicting member fails the response.
+
 Rust Flux queries and v2-compatible writers return a fixed `ValueError` when an
 invalid `Authorization` header value is rejected. This applies to HTTP writes
 and shadow captures. Flux keeps the `UnicodeEncodeError` category for tokens

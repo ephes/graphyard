@@ -32,6 +32,10 @@ impl QueryError {
         Self::Config(message.into())
     }
 
+    pub(crate) fn selection_mismatch() -> Self {
+        Self::config("InfluxDB query result does not match selection")
+    }
+
     pub(crate) fn python(class: &'static str, message: impl Into<String>) -> Self {
         Self::Python {
             class,
