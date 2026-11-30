@@ -251,7 +251,23 @@ def checksum_line(archive_path: Path) -> str:
     return f"{digest.hexdigest()}  {archive_path.name}\n"
 
 
-def _recover_pack(pending: Path, archive: Path, checksum: Path) -> None:
+def _sync_path(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _matches_staged(published: Path, staged: Path) -> bool:
+    try:
+        current = published.lstat()
+    except FileNotFoundError:
+        return False
+    return os.path.samestat(current, staged.lstat())
+
+
+def _recover_pack(pending: Path, archive: Path, checksum: Path, dir_fd: int) -> None:
     """Settle one previous publication while holding the output directory lock."""
     staged_archive = pending / archive.name
     staged_checksum = pending / checksum.name
@@ -260,30 +276,41 @@ def _recover_pack(pending: Path, archive: Path, checksum: Path) -> None:
     owned = (staged_archive, staged_checksum, backup, replacement)
     if pending.is_symlink():
         raise CheckError(f"unexpected pack recovery path: {pending}")
+    entries = set()
     try:
-        entries = set(pending.iterdir())
+        with os.scandir(pending) as children:
+            for child in children:
+                path = pending / child.name
+                if path not in owned or path in entries:
+                    raise CheckError(
+                        f"unexpected files in pack recovery directory: {pending}"
+                    )
+                entries.add(path)
     except FileNotFoundError:
         return
-    if entries.difference(owned):
-        raise CheckError(f"unexpected files in pack recovery directory: {pending}")
 
-    if staged_archive in entries and staged_checksum in entries:
-        try:
-            current = archive.lstat()
-        except FileNotFoundError:
-            pass
+    # Older packs consumed the staged checksum to commit the pair. New packs
+    # keep both staged inodes and identify completed publication by inode.
+    if (
+        staged_archive in entries
+        and staged_checksum in entries
+        and _matches_staged(archive, staged_archive)
+        and not _matches_staged(checksum, staged_checksum)
+    ):
+        if backup in entries:
+            # Keep the backup until the restored archive name is durable.
+            replacement.unlink(missing_ok=True)
+            os.link(backup, replacement, follow_symlinks=False)
+            replacement.replace(archive)
         else:
-            # Only roll back the exact archive installed by this publication.
-            # A missing staged checksum means its rename already committed the pair.
-            if os.path.samestat(current, staged_archive.lstat()):
-                if backup in entries:
-                    backup.replace(archive)
-                else:
-                    archive.unlink()
+            archive.unlink()
 
+    # A failed sync leaves the recovery evidence available for the next pack.
+    os.fsync(dir_fd)
     for path in owned:
         path.unlink(missing_ok=True)
     pending.rmdir()
+    os.fsync(dir_fd)
 
 
 def publish_pack(staged_archive: Path, staged_checksum: Path, out_dir: Path) -> None:
@@ -295,7 +322,7 @@ def publish_pack(staged_archive: Path, staged_checksum: Path, out_dir: Path) -> 
     dir_fd = os.open(out_dir, os.O_RDONLY)
     try:
         fcntl.flock(dir_fd, fcntl.LOCK_EX)
-        _recover_pack(pending, archive, checksum)
+        _recover_pack(pending, archive, checksum, dir_fd)
         staging = staged_archive.parent
         # Keep a link to the new inode so recovery can recognize it after rename.
         os.link(staged_archive, staging / "next-archive")
@@ -304,12 +331,25 @@ def publish_pack(staged_archive: Path, staged_checksum: Path, out_dir: Path) -> 
         except FileNotFoundError:
             pass
 
+        _sync_path(staged_archive)
+        _sync_path(staged_checksum)
         staging.rename(pending)
+        _sync_path(pending)
+        os.fsync(dir_fd)
+
+        replacement = pending / "next-archive"
         try:
-            (pending / "next-archive").replace(archive)
-            (pending / checksum.name).replace(checksum)
+            replacement.replace(archive)
+        except OSError:
+            _recover_pack(pending, archive, checksum, dir_fd)
+            raise
+        # The checksum can only commit an archive whose name is already durable.
+        os.fsync(dir_fd)
+        try:
+            os.link(pending / checksum.name, replacement)
+            replacement.replace(checksum)
         finally:
-            _recover_pack(pending, archive, checksum)
+            _recover_pack(pending, archive, checksum, dir_fd)
     finally:
         os.close(dir_fd)
 

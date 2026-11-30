@@ -8,6 +8,7 @@ commit, and the archive must be deterministic with exactly two files.
 
 from __future__ import annotations
 
+import fcntl
 import gzip
 import hashlib
 import importlib.util
@@ -17,9 +18,10 @@ import signal
 import subprocess
 import sys
 import tarfile
+from contextlib import contextmanager
 from pathlib import Path
 from random import Random
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -303,14 +305,120 @@ def test_cli_pack_writes_archive_and_sha256sum_line(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("existing", [False, True])
-def test_pack_recovers_when_checksum_publication_fails(
-    checks: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, existing: bool
+@pytest.mark.parametrize("fail_at", [None, 1, 2, 3, 4, 5, 6, 7])
+def test_pack_syncs_publication_and_recovery_in_order(
+    checks: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    fail_at: int | None,
 ) -> None:
     binary, out, args = pack_args(tmp_path)
     name = checks.archive_name("0.1.0", "x86_64-unknown-linux-gnu")
     archive = out / name
     checksum = out / f"{name}.sha256"
+    pending = out / f".{name}.pack"
+    assert checks.main(["pack", *args]) == 0
+    previous = archive.read_bytes(), checksum.read_bytes()
+    binary.write_bytes(b"new binary")
+
+    fsync = os.fsync
+    replace = Path.replace
+    rmdir = Path.rmdir
+    events = []
+    sync_count = 0
+
+    def record_sync(fd):
+        nonlocal sync_count
+        paths = [out, pending]
+        for staging in out.glob(".pack-*"):
+            paths.extend((staging / name, staging / checksum.name))
+        path = next(
+            path
+            for path in paths
+            if path.exists() and os.path.samestat(path.stat(), os.fstat(fd))
+        )
+        events.append(("sync", path.name))
+        sync_count += 1
+        if sync_count == fail_at:
+            raise OSError("injected sync failure")
+        fsync(fd)
+
+    def record_replace(source, target):
+        events.append(("replace", target.name))
+        return replace(source, target)
+
+    def record_rmdir(path):
+        if path == pending:
+            events.append(("rmdir", path.name))
+        return rmdir(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", record_sync)
+        patch.setattr(Path, "replace", record_replace)
+        patch.setattr(Path, "rmdir", record_rmdir)
+        assert checks.main(["pack", *args]) == (0 if fail_at is None else 1)
+
+    expected = [
+        ("sync", name),
+        ("sync", checksum.name),
+        ("sync", pending.name),
+        ("sync", out.name),
+        ("replace", name),
+        ("sync", out.name),
+        ("replace", checksum.name),
+        ("sync", out.name),
+        ("rmdir", pending.name),
+        ("sync", out.name),
+    ]
+    stop = len(expected) if fail_at is None else [1, 2, 3, 4, 6, 8, 10][fail_at - 1]
+    assert events == expected[:stop]
+    assert pending.exists() == (fail_at in (3, 4, 5, 6))
+    if fail_at in (3, 4, 5, 6):
+        assert (pending / name).is_file()
+        assert (pending / checksum.name).is_file()
+    if fail_at in (1, 2, 3, 4):
+        assert (archive.read_bytes(), checksum.read_bytes()) == previous
+    if fail_at == 5:
+        assert archive.read_bytes() != previous[0]
+        assert checksum.read_bytes() == previous[1]
+
+    # Stop the next publication after recovery to inspect what recovery kept.
+    expected_pair = (
+        previous
+        if fail_at in (1, 2, 3, 4, 5)
+        else (archive.read_bytes(), checksum.read_bytes())
+    )
+
+    def fail_new_archive(source, target):
+        if target == archive and source.samefile(pending / name):
+            raise OSError("injected retry publication failure")
+        return replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", fail_new_archive)
+        assert checks.main(["pack", *args]) == 1
+    assert (archive.read_bytes(), checksum.read_bytes()) == expected_pair
+    assert checksum.read_text() == checks.checksum_line(archive)
+    assert not pending.exists()
+    assert checks.main(["pack", *args]) == 0
+    assert checksum.read_text() == checks.checksum_line(archive)
+    checks.verify_archive(archive, binary, tmp_path / "LICENSE")
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("rollback_sync_fails", [False, True])
+def test_pack_recovers_when_checksum_publication_fails(
+    checks: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    existing: bool,
+    rollback_sync_fails: bool,
+) -> None:
+    binary, out, args = pack_args(tmp_path)
+    name = checks.archive_name("0.1.0", "x86_64-unknown-linux-gnu")
+    archive = out / name
+    checksum = out / f"{name}.sha256"
+    pending = out / f".{name}.pack"
     previous = {}
     if existing:
         assert checks.main(["pack", *args]) == 0
@@ -318,30 +426,36 @@ def test_pack_recovers_when_checksum_publication_fails(
     binary.write_bytes(b"new binary")
 
     replace = Path.replace
-    write_text = Path.write_text
+    fsync = os.fsync
+    checksum_failed = False
 
     def fail_replace(path, target):
+        nonlocal checksum_failed
         if target == checksum:
+            checksum_failed = True
             raise OSError("injected checksum publication failure")
         return replace(path, target)
 
-    def fail_write_text(path, *args, **kwargs):
-        if path == checksum:
-            raise OSError("injected checksum publication failure")
-        return write_text(path, *args, **kwargs)
+    def sync(fd):
+        if checksum_failed and rollback_sync_fails:
+            raise OSError("injected rollback sync failure")
+        fsync(fd)
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "replace", fail_replace)
-        # The former direct publication hits the same failure without a rename.
-        patch.setattr(Path, "write_text", fail_write_text)
-        try:
-            status = checks.main(["pack", *args])
-        except OSError:
-            status = 1
-        assert status == 1
+        patch.setattr(os, "fsync", sync)
+        assert checks.main(["pack", *args]) == 1
 
-    assert {path: path.read_bytes() for path in out.iterdir()} == previous
+    assert {
+        path: path.read_bytes() for path in out.iterdir() if path.is_file()
+    } == previous
+    assert pending.exists() == rollback_sync_fails
+    if rollback_sync_fails:
+        assert (pending / name).is_file()
+        assert (pending / checksum.name).is_file()
+        assert (pending / "previous-archive").is_file() == existing
     assert checks.main(["pack", *args]) == 0
+    assert not pending.exists()
     assert checksum.read_text(encoding="utf-8") == (
         f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {name}\n"
     )
@@ -351,18 +465,19 @@ def test_pack_recovers_when_checksum_publication_fails(
 
 
 @pytest.mark.parametrize("existing", [False, True])
-@pytest.mark.parametrize("checksum_published", [False, True])
+@pytest.mark.parametrize("publication", ["partial", "complete", "legacy-complete"])
 def test_pack_recovers_after_publication_process_dies(
     checks: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     existing: bool,
-    checksum_published: bool,
+    publication: str,
 ) -> None:
     binary, out, args = pack_args(tmp_path)
     name = "graphyard-agent-0.1.0-x86_64-unknown-linux-gnu.tar.gz"
     archive = out / name
     checksum = out / f"{name}.sha256"
+    checksum_published = publication != "partial"
     if existing:
         assert run_script("pack", *args).returncode == 0
     previous = (
@@ -414,12 +529,15 @@ runpy.run_path(script, run_name="__main__")
     assert checksum.exists() == (existing or checksum_published)
     if checksum_published:
         previous = {path: path.read_bytes() for path in (archive, checksum)}
+    if publication == "legacy-complete":
+        # Older packs moved the staged checksum instead of keeping a hard link.
+        (out / f".{name}.pack" / checksum.name).unlink()
 
     binary.write_bytes(b"retry binary")
     replace = Path.replace
 
     def fail_new_archive(source, target):
-        if target == archive and source.name != "previous-archive":
+        if target == archive and source.samefile(source.parent / name):
             raise OSError("injected retry publication failure")
         return replace(source, target)
 
@@ -440,6 +558,65 @@ runpy.run_path(script, run_name="__main__")
     with tarfile.open(archive, mode="r:gz") as packed:
         member = packed.extractfile("graphyard-agent")
         assert member is not None and member.read() == b"retry binary"
+
+
+def test_pack_stops_at_first_foreign_recovery_entry(
+    checks: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, out, args = pack_args(tmp_path)
+    assert checks.main(["pack", *args]) == 0
+    name = checks.archive_name("0.1.0", "x86_64-unknown-linux-gnu")
+    archive = out / name
+    checksum = out / f"{name}.sha256"
+    pending = out / f".{name}.pack"
+    pending.mkdir()
+    owned = [
+        pending / member
+        for member in (name, checksum.name, "previous-archive", "next-archive")
+    ]
+    os.link(archive, owned[0])
+    foreign = [pending / f"extra-{index}" for index in range(32)]
+    for path in [*owned[1:], *foreign]:
+        path.write_bytes(path.name.encode())
+    before = {path: path.read_bytes() for path in [archive, checksum, *owned, *foreign]}
+    iterdir = Path.iterdir
+    scandir = os.scandir
+    seen = []
+
+    def recovery_entries():
+        for path in [*owned, *foreign]:
+            seen.append(path)
+            yield path
+
+    def ordered_iterdir(path):
+        return recovery_entries() if path == pending else iterdir(path)
+
+    @contextmanager
+    def ordered_scandir(path):
+        if path == pending:
+            yield (SimpleNamespace(name=entry.name) for entry in recovery_entries())
+        else:
+            with scandir(path) as entries:
+                yield entries
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "iterdir", ordered_iterdir)
+        patch.setattr(os, "scandir", ordered_scandir)
+        assert checks.main(["pack", *args]) == 1
+
+    assert "unexpected files in pack recovery directory" in capsys.readouterr().err
+    assert seen == [*owned, foreign[0]]
+    assert set(out.iterdir()) == {archive, checksum, pending}
+    assert set(pending.iterdir()) == set(owned + foreign)
+    assert {path: path.read_bytes() for path in before} == before
+    fd = os.open(out, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.close(fd)
 
 
 def test_pack_streams_large_binary_and_verification(
