@@ -340,6 +340,10 @@ carry-forward anchor. See [Condition Evaluation](../README.md#condition-evaluati
 and [Response privacy](../README.md#response-privacy) for configuration and web
 response storage policy.
 
+The Rust agent's Python-compatible datetime addition returns
+`OverflowError("date value out of range")` for arithmetic overflow or a result
+outside years 1 through 9999, including with full-width microsecond deltas.
+
 ### Query selection admission
 
 `QueryClient::query_range` requires `start < stop` before dispatch in `v2`,

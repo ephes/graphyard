@@ -59,9 +59,11 @@ pub fn py_timedelta_minutes(minutes: i64) -> Result<i128, PyError> {
 /// `datetime + timedelta` on microseconds, or `OverflowError("date value out
 /// of range")` when the result leaves Python's datetime range.
 pub fn py_datetime_add(micros: i64, delta_micros: i128) -> Result<i64, PyError> {
-    let result = i128::from(micros) + delta_micros;
+    let result = i128::from(micros)
+        .checked_add(delta_micros)
+        .ok_or_else(date_out_of_range)?;
     if result < i128::from(PY_DATETIME_MIN_MICROS) || result > i128::from(PY_DATETIME_MAX_MICROS) {
-        return Err(PyError::overflow_error("date value out of range"));
+        return Err(date_out_of_range());
     }
     // In range, so it fits.
     Ok(i64::try_from(result).unwrap_or_default())
@@ -627,6 +629,26 @@ mod tests {
             .as_array()
             .expect("isoformat.json is a list")
             .clone()
+    }
+
+    #[test]
+    fn datetime_add_reports_python_overflow_for_extreme_deltas() {
+        use crate::pycompat::py_datetime_add;
+
+        for (micros, delta) in [
+            (1, i128::MAX),
+            (-1, i128::MIN),
+            (PY_DATETIME_MAX_MICROS, 1),
+            (PY_DATETIME_MIN_MICROS, -1),
+        ] {
+            let err = py_datetime_add(micros, delta).unwrap_err();
+            assert_eq!(err.python_class(), "OverflowError");
+            assert_eq!(err.message, "date value out of range");
+        }
+        assert_eq!(
+            py_datetime_add(PY_DATETIME_MAX_MICROS - 1, 1).unwrap(),
+            PY_DATETIME_MAX_MICROS
+        );
     }
 
     #[test]

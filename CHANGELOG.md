@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Return Python's datetime `OverflowError` when a Rust microsecond delta exceeds
+  the arithmetic or calendar range.
+
 - Report a Rust SQLite actor panic to every closer and fail an otherwise
   successful CLI exit, even if the operation caller was cancelled.
 
