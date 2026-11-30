@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sync staged Rust release files and recovery intent before publication, and
+  persist the archive and checksum before retiring recovery data.
 - Stop superseded inventory release refreshes before their next due lookup
   and count the remaining due sources as skipped.
 - Preserve inventory release refresh results and original errors when HTTP
