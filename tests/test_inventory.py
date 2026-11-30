@@ -841,6 +841,47 @@ def test_application_view_paginates_and_searches_macos_bundles(
     assert b"Not verified" in filtered.content
 
 
+def test_application_search_builds_only_matching_bundle_rows(
+    client, enrolled, django_user_model, monkeypatch
+):
+    from graphyard import inventory_applications as presentation
+
+    data = report()
+    bundles = [{"name": f"Bundle {i:04}"} for i in range(1500)]
+    bundles[999] = {"name": "Needle Straße", "version": "2.4"}
+    data["categories"]["applications"]["items"] = [
+        {
+            "id": "macos-application-bundles",
+            "status": "ok",
+            "items": [*bundles, {}, "invalid"],
+        }
+    ]
+    assert send(client, enrolled, data).status_code == 200
+    built = []
+    original = presentation._bundle_row
+
+    def bundle_row(bundle, status, error):
+        built.append(bundle.get("name"))
+        return original(bundle, status, error)
+
+    monkeypatch.setattr(presentation, "_bundle_row", bundle_row)
+    response = application_page(client, django_user_model, q="NEEDLE STRASSE", page=2)
+    assert response.context["page"].number == 1
+    assert response.context["total"] == 1502
+    assert response.context["page"].paginator.count == 1
+    assert [row["name"] for row in response.context["rows"]] == ["Needle Straße"]
+    assert response.context["rows"][0]["installed"] == "2.4"
+    assert built == ["Needle Straße"]
+
+    response = application_page(
+        client, django_user_model, q="MACOS-APPLICATION-BUNDLES"
+    )
+    assert response.context["total"] == 1502
+    assert response.context["page"].paginator.count == 1
+    assert b"Malformed bundle evidence" in response.content
+    assert built == ["Needle Straße"]
+
+
 @pytest.mark.parametrize(
     "nested",
     [

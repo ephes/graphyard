@@ -361,8 +361,10 @@ new scan, upstream API request or software upgrade occurs when reading this page
 The view distinguishes installed/running versions, service presence/state, Git
 commit/dirty state and installed Python dependency metadata. macOS bundle entries
 are expanded into individual applications. All named applications are searchable
-by name with 20 entries per page; unnamed entries remain available without a
-search filter. Failed or malformed bundle scans retain an explicit diagnostic row. The query is limited
+by name with 20 entries per page. The search compares names case-insensitively
+before building macOS bundle rows, and the observed total counts entries before
+filtering. Unnamed entries remain available without a search filter. Failed or
+malformed bundle scans retain an explicit diagnostic row. The query is limited
 to 100 characters. Missing fields remain Unknown, Not verified or Not assessed.
 
 When an application attempt fails, partial evidence is labelled incomplete. If

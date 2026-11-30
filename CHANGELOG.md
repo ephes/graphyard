@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Filter macOS application bundles by name before building display rows, keeping
+  observed and matching totals and scan diagnostics.
+
 - Read compact host summaries and only the applications category payloads on
   inventory application pages, preserving partial and historical evidence.
 

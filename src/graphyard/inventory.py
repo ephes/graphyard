@@ -686,15 +686,7 @@ def application_list(request, host_id):
         else {}
     )
     query = request.GET.get("q", "")[:100].strip()
-    rows = list(presentation.applications(entries))
-    total = len(rows)
-    if query:
-        rows = [
-            row
-            for row in rows
-            if isinstance(row.get("id"), str)
-            and query.casefold() in row["id"].casefold()
-        ]
+    rows, total = presentation.search(entries, query)
     page = Paginator(rows, 20).get_page(request.GET.get("page"))
     return render(
         request,
