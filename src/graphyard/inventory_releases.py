@@ -242,14 +242,13 @@ def refresh(data, force=False):
             generation=F("generation") + 1
         )
         generation = InventoryReleaseRegistry.objects.get(pk=1).generation
+    ownership = InventoryReleaseRegistry.objects.filter(pk=1, generation=generation)
     started = timezone.now()
     attempts: dict[str, datetime | None] = {}
     with transaction.atomic():
         # UPDATE both checks ownership and locks policy replacement on SQLite
         # and row-locking databases. No wall-clock ordering is required.
-        if not InventoryReleaseRegistry.objects.filter(
-            pk=1, generation=generation
-        ).update(generation=F("generation")):
+        if not ownership.update(generation=F("generation")):
             return RefreshResult(skipped=len(registry), superseded=True)
         InventoryRelease.objects.filter(enabled=True).exclude(
             source_id__in=registry
@@ -324,7 +323,8 @@ def refresh(data, force=False):
             row = InventoryRelease.objects.get(pk=key)
             if fresh(row):
                 continue
-            if monotonic() >= deadline:
+            superseded = not ownership.exists()
+            if superseded or monotonic() >= deadline:
                 skipped += 1 + count_due(keys[index + 1 :])
                 break
             try:
@@ -339,9 +339,7 @@ def refresh(data, force=False):
             with transaction.atomic():
                 # Serialize with policy replacement, never across network work.
                 # Generation also fences removal/re-enable and A -> B -> A edits.
-                superseded = not InventoryReleaseRegistry.objects.filter(
-                    pk=1, generation=generation
-                ).update(generation=F("generation"))
+                superseded = not ownership.update(generation=F("generation"))
                 expired = succeeded and monotonic() >= deadline
                 if not superseded and not expired:
                     # The owned generation orders publications, even if the
@@ -361,9 +359,7 @@ def refresh(data, force=False):
         # Fresh cache hits publish nothing, so a run that only skipped them would
         # otherwise never notice that a newer refresh replaced the registry. Any
         # newer refresh before this one returns makes it incomplete; rerun it.
-        superseded = not InventoryReleaseRegistry.objects.filter(
-            pk=1, generation=generation
-        ).exists()
+        superseded = not ownership.exists()
     return RefreshResult(failures=failures, skipped=skipped, superseded=superseded)
 
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop superseded inventory release refreshes before their next due lookup
+  and count the remaining due sources as skipped.
 - Preserve inventory release refresh results and original errors when HTTP
   cleanup and its warning both fail.
 - Reject unexpected tar data after the Rust release pack members, including

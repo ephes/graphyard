@@ -633,11 +633,13 @@ sources or restore old target mappings, even when the newer registry is empty.
 Policy replacement and each result publication briefly lock the same generation
 row. Results from an obsolete generation cannot publish; they retain their
 separate attempt-time fence and never change enablement or targets. Superseded
-policy refreshes return without fetching, reporting their sources as skipped. A
-refresh superseded while it runs stops at its first discarded result: that source
-(unless its lookup already failed, which counts as failed) and the remaining
-sources that would need a lookup count as skipped (fresh cache hits still do not),
-and the command reports the run incomplete. The generation is checked once more before a
+policy refreshes return without fetching, reporting their sources as skipped.
+Before each due lookup, the refresh checks whether it still owns the registry
+generation. If a newer refresh takes over after that check, the publication
+fence still discards the in-flight result. The superseded run stops, counts
+remaining due lookups and any discarded success as skipped, and reports the run
+incomplete. Fresh cache hits keep their timestamps and an in-flight failure
+still counts as failed. The generation is checked once more before a
 refresh returns: a newer refresh that started at any point before then (also while
 only fresh cache hits were walked, or after every due result was published) makes
 the run incomplete with a nonzero exit; rerun the command.
