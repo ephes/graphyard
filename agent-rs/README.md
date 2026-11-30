@@ -601,8 +601,10 @@ not on `main` on GitHub, a non-empty output directory and an untagged
 
 Standalone `pack` streams the binary and licence into gzip, then reads the
 staged archive in bounded chunks to compare the members with their sources and
-compute its SHA-256. The tar and gzip headers and checksum format stay
-deterministic. Pack validates the staged pair inside `--out-dir` before
+compute its SHA-256. Verification checks the tar end blocks and zero padding
+through gzip EOF, including the gzip trailer. The tar and gzip headers and
+checksum format stay deterministic. Pack validates the staged pair inside
+`--out-dir` before
 updating the final names. Pack writers to the same directory serialize
 publication. If the checksum rename fails, `pack` restores the previous
 archive or removes the new one for a first pack. If a process exits during

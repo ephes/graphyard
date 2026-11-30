@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject unexpected tar data after the Rust release pack members, including
+  payloads in an appended gzip member.
 - Recover interrupted Rust release pack publication on the next pack for the
   same archive name, preserving a completed pair and rolling back a partial one.
 - Stage and verify the Rust agent release archive and checksum before publishing

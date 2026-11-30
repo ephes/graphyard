@@ -225,11 +225,21 @@ def verify_archive(archive_path: Path, binary: Path, license_path: Path) -> None
                         )
                     if not chunk:
                         break
+            if not expected:
+                break
         if expected:
             raise CheckError(f"archive missing members {sorted(expected)}")
-        # Tar iteration stops at its end marker. Reach gzip EOF to check its trailer.
-        while compressed.read(PACK_CHUNK_SIZE):
-            pass
+
+        # Read through tarfile's stream so this includes any prefetched bytes.
+        # Start at the next header before the iterator can consume an end marker.
+        archive.fileobj.seek(archive.offset)
+        end_blocks = 2 * tarfile.BLOCKSIZE
+        padding_size = end_blocks + (
+            -(archive.offset + end_blocks) % tarfile.RECORDSIZE
+        )
+        # The extra byte forces a read through gzip EOF and its trailer on success.
+        if archive.fileobj.read(padding_size + 1) != bytes(padding_size):
+            raise CheckError("unexpected data after archive members")
 
 
 def checksum_line(archive_path: Path) -> str:

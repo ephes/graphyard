@@ -8,6 +8,7 @@ commit, and the archive must be deterministic with exactly two files.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -215,6 +216,34 @@ def test_archive_is_deterministic_and_holds_binary_and_license(
     assert checks.archive_name("0.1.0", "x86_64-unknown-linux-gnu") == (
         "graphyard-agent-0.1.0-x86_64-unknown-linux-gnu.tar.gz"
     )
+
+
+@pytest.mark.parametrize("extra_member", [False, True])
+def test_verify_archive_rejects_unexpected_data_after_members(
+    checks: ModuleType, tmp_path: Path, extra_member: bool
+) -> None:
+    binary, _, _ = pack_args(tmp_path)
+    license_path = tmp_path / "LICENSE"
+    packed = tmp_path / "archive.tar.gz"
+    checks.build_archive(packed, binary, license_path, 1_700_000_000)
+    checks.verify_archive(packed, binary, license_path)
+    if extra_member:
+        second = tmp_path / "second.tar.gz"
+        checks.build_archive(second, binary, license_path, 1_700_000_001)
+        with packed.open("ab") as output:
+            output.write(second.read_bytes())
+    else:
+        with tarfile.open(packed, "r:gz") as archive:
+            last = archive.getmembers()[-1]
+        end_of_members = last.offset_data + tarfile.BLOCKSIZE
+        data = bytearray(gzip.decompress(packed.read_bytes()))
+        data[end_of_members] = 1
+        packed.write_bytes(gzip.compress(data))
+
+    with pytest.raises(
+        checks.CheckError, match="unexpected data after archive members"
+    ):
+        checks.verify_archive(packed, binary, license_path)
 
 
 def run_script(*args: str) -> subprocess.CompletedProcess[str]:
