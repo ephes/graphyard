@@ -180,8 +180,10 @@ that differs is a bug.
   killed sweep. systemd reports both as
   "Deactivated successfully". SIGINT behaves like Python's
   `KeyboardInterrupt` handler: stdout `graphyard-agent interrupted, exiting`,
-  exit 0 on cancellation. In `--run-once`, a failed result ready at signal
-  handling or completed during the drain still exits 1. Python's handler is
+  exit 0 on cancellation. In `--run-once`, a metric or condition run that
+  already finished with a failure before the signal, or a failure completed
+  during the drain, still exits 1. Pending work is dropped without another
+  poll, so it starts no new SQLite write. Python's handler is
   not active (the interrupt escapes `handle`: a traceback, and the process
   ends by SIGINT).
 - **D-2 Startup schema check.** Python starts against any database and fails

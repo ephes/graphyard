@@ -16,7 +16,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::Parser as _;
-use futures_util::FutureExt as _;
 use num_bigint::BigInt;
 
 use graphyard_collect::http::HttpContext;
@@ -105,6 +104,8 @@ pub fn signals() -> std::io::Result<impl Future<Output = Shutdown>> {
 struct Agent<'a, E, S, C> {
     stopping: &'a Cell<bool>,
     draining: &'a Cell<bool>,
+    /// Set once a finished metric or condition run failed.
+    failed: &'a Cell<bool>,
     drain_conditions: bool,
     pub store: Store,
     pub executors: E,
@@ -130,7 +131,7 @@ impl<E: SpecExecutors, S: ConditionSamples, C: Clock> Runner for Agent<'_, E, S,
         )
         .await;
         self.draining.set(false);
-        match run {
+        let succeeded = match run {
             Ok(run) => {
                 print_stdout(format_args!(
                     "Metric specs: total={} failed={} warning={} ingested={} skipped={}",
@@ -149,7 +150,9 @@ impl<E: SpecExecutors, S: ConditionSamples, C: Clock> Runner for Agent<'_, E, S,
                 print_stderr(format_args!("Metric collection failed: {err}"));
                 false
             }
-        }
+        };
+        self.failed.set(self.failed.get() || !succeeded);
+        succeeded
     }
 
     async fn conditions(&mut self) -> bool {
@@ -164,7 +167,7 @@ impl<E: SpecExecutors, S: ConditionSamples, C: Clock> Runner for Agent<'_, E, S,
         )
         .await;
         self.draining.set(false);
-        match run {
+        let succeeded = match run {
             Ok(run) => {
                 print_stdout(format_args!(
                     "Condition eval: evaluated={} failed={}",
@@ -181,7 +184,9 @@ impl<E: SpecExecutors, S: ConditionSamples, C: Clock> Runner for Agent<'_, E, S,
                 print_stderr(format_args!("Condition eval failed: {err}"));
                 false
             }
-        }
+        };
+        self.failed.set(self.failed.get() || !succeeded);
+        succeeded
     }
 }
 
@@ -296,12 +301,18 @@ fn finish(
     code
 }
 
+/// Run `work` until it ends or `shutdown` fires. On a signal, a draining
+/// attempt may finish within the grace and its result counts; otherwise the
+/// work is dropped without another poll, so it starts nothing new. In
+/// `--run-once` a run that already finished with a failure (`failed`)
+/// still yields failure; cancelled work counts as success.
 async fn run_until_shutdown(
     work: impl Future<Output = bool>,
     shutdown: impl Future<Output = Shutdown>,
     run_once: bool,
     stopping: &Cell<bool>,
     draining: &Cell<bool>,
+    failed: &Cell<bool>,
 ) -> (Option<Shutdown>, bool, Option<Instant>) {
     tokio::pin!(work);
     tokio::select! {
@@ -309,15 +320,13 @@ async fn run_until_shutdown(
         signal = shutdown => {
             let deadline = Instant::now() + SHUTDOWN_GRACE;
             stopping.set(true);
+            let settled = || !(run_once && failed.get());
             let succeeded = if draining.get() {
                 tokio::time::timeout_at(deadline.into(), &mut work)
                     .await
-                    .unwrap_or(true)
-            } else if run_once {
-                // Observe a ready result before dropping the future.
-                work.as_mut().now_or_never().unwrap_or(true)
+                    .unwrap_or_else(|_| settled())
             } else {
-                true
+                settled()
             };
             (Some(signal), succeeded, Some(deadline))
         },
@@ -380,9 +389,11 @@ where
     let settings = Arc::new(settings);
     let stopping = Cell::new(false);
     let draining = Cell::new(false);
+    let failed = Cell::new(false);
     let mut agent = Agent {
         stopping: &stopping,
         draining: &draining,
+        failed: &failed,
         drain_conditions: !loops.run_once,
         store: store.clone(),
         executors: Collectors {
@@ -399,9 +410,6 @@ where
     };
     let work = async {
         if loops.run_once {
-            if stopping.get() {
-                return true;
-            }
             let succeeded = scheduler::run_once(&mut agent, &loops).await;
             if !succeeded {
                 print_stderr("CommandError: One or more enabled agent loops failed.");
@@ -418,6 +426,7 @@ where
         loops.run_once,
         &stopping,
         &draining,
+        &failed,
     ));
     // The main task is gone: wait for the statement the DB thread runs.
     let closed = store.close();
@@ -533,26 +542,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn signal_preserves_ready_failure_and_cancels_pending_work() {
-        use std::future::{pending, ready};
+    async fn signal_keeps_finished_failure_without_polling_work_again() {
+        use std::future::{poll_fn, ready};
+        use std::task::Poll;
 
         let stopping = Cell::new(false);
         let draining = Cell::new(false);
-        for (work, expected) in [(Some(false), false), (None, true)] {
+        for (run_once, failed_before, expected) in [
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+        ] {
             stopping.set(false);
-            let work = async {
-                assert!(stopping.get());
-                match work {
-                    Some(result) => result,
-                    None => pending().await,
+            let failed = Cell::new(failed_before);
+            let polled_after_stop = Cell::new(false);
+            let work = poll_fn(|_| {
+                if stopping.get() {
+                    // A further poll could start a new SQLite write.
+                    polled_after_stop.set(true);
                 }
-            };
-            let (signal, succeeded, deadline) =
-                run_until_shutdown(work, ready(Shutdown::Terminate), true, &stopping, &draining)
-                    .await;
+                Poll::Ready(true)
+            });
+            let (signal, succeeded, deadline) = run_until_shutdown(
+                work,
+                ready(Shutdown::Terminate),
+                run_once,
+                &stopping,
+                &draining,
+                &failed,
+            )
+            .await;
             assert_eq!(signal, Some(Shutdown::Terminate));
             assert_eq!(succeeded, expected);
             assert!(deadline.is_some());
+            assert!(!polled_after_stop.get(), "work polled after the signal");
         }
     }
 
@@ -579,8 +602,9 @@ mod tests {
                 Poll::Pending
             }
         });
+        let failed = Cell::new(false);
         let (signal, succeeded, _) =
-            run_until_shutdown(work, shutdown, true, &stopping, &draining).await;
+            run_until_shutdown(work, shutdown, true, &stopping, &draining, &failed).await;
         assert_eq!(signal, Some(Shutdown::Interrupt));
         assert!(!succeeded);
     }

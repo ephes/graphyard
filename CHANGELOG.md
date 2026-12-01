@@ -10,7 +10,7 @@
 
 - Validate Rust InfluxDB v3 SQL row metrics before converting row contents.
 
-- Preserve a Rust one-shot run failure observed when handling a shutdown signal.
+- Preserve a Rust one-shot run failure that finished before a shutdown signal, without polling cancelled work again.
 
 - Report Rust SQLite shutdown errors alongside an already reported run failure.
 

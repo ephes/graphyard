@@ -305,8 +305,8 @@ the log records as bare messages (INFO and above from the agent's crates,
 warnings from libraries), `CommandError: ...` and the `Metric collection
 failed: ...` / `Condition eval failed: ...` lines. Exit codes: 0 for
 a successful `--run-once` or signal cancellation of pending work. A one-shot
-failure that is ready when SIGINT or SIGTERM arrives or completes during the
-shutdown grace period still exits 1. Command, environment, database and schema
+run that already finished with a failure before SIGINT or SIGTERM, or that
+fails during the shutdown grace period, still exits 1. Command, environment, database and schema
 failures also exit 1. Usage errors exit 2. `--influx-write-file PATH` appends every
 batch the agent would write with a `# write <utc> points=<n> bytes=<b>`
 header, its line protocol and a matching `# commit` trailer, then syncs and
