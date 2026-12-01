@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report Rust SQLite shutdown errors alongside an already reported run failure.
+
 - Check each InfluxDB v3 SQL row's metric in the Python and Rust decoders.
   A missing or conflicting metric fails the complete response.
 

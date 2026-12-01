@@ -269,6 +269,18 @@ async fn open_and_verify(db: &Path, settings: &Settings, loops: &Loops) -> Resul
     Ok(store)
 }
 
+fn settle_store_close(
+    succeeded: bool,
+    closed: Result<(), StoreError>,
+    report: impl FnOnce(StoreError) -> ExitCode,
+) -> ExitCode {
+    match closed {
+        Err(error) => report(error),
+        Ok(()) if succeeded => ExitCode::SUCCESS,
+        Ok(()) => ExitCode::FAILURE,
+    }
+}
+
 /// End the runtime with the grace for blocking work and report the signal.
 fn finish(
     runtime: tokio::runtime::Runtime,
@@ -384,11 +396,7 @@ where
     });
     // The main task is gone: wait for the statement the DB thread runs.
     let closed = store.close();
-    let code = if ended.1 {
-        closed.map_or_else(database_close_error, |()| ExitCode::SUCCESS)
-    } else {
-        ExitCode::FAILURE
-    };
+    let code = settle_store_close(ended.1, closed, database_close_error);
     finish(
         runtime,
         ended.0,
@@ -479,4 +487,23 @@ fn command_entry() -> ExitCode {
         writer,
     };
     run_agent(config, signals)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_store_panic_even_after_run_failure() {
+        for succeeded in [false, true] {
+            let reported = Cell::new(false);
+            let code = settle_store_close(succeeded, Err(StoreError::ThreadPanicked), |error| {
+                assert!(matches!(error, StoreError::ThreadPanicked));
+                reported.set(true);
+                ExitCode::FAILURE
+            });
+            assert_eq!(code, ExitCode::FAILURE);
+            assert!(reported.get(), "missing database close diagnostic");
+        }
+    }
 }

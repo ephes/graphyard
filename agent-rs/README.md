@@ -150,8 +150,8 @@ running. Every synchronous closer waits for the same DB thread and connection
 to retire. Actor panic drops queued jobs and replies, releasing permits and
 returning `ThreadGone` to operation callers. Every closer gets
 `Err(StoreError::ThreadPanicked)`, including when the original caller was
-cancelled. The CLI reports a shutdown failure when no earlier failure was
-observed.
+cancelled. The CLI reports a database close failure even when a run failure has already
+been reported. Either failure results in exit code 1.
 
 Registry lookups and last-seen updates split large batches at the connection's
 SQLite variable limit. Subject type/ID pairs and encounter order stay distinct;
