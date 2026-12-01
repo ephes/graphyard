@@ -73,7 +73,6 @@ fn parse_influx_ts(raw: &str) -> Result<Option<UtcDateTime>, QueryError> {
     }
 }
 
-/// Columns `_query_range_v3_sql` does not turn into custom tags.
 /// A lower bound on the JSON size of a row that can decode
 /// (`{"time":"2026-01-01","value":0,"metric":""}` is 43 bytes).
 const MIN_DECODABLE_ROW_BYTES: usize = 32;
@@ -85,6 +84,7 @@ fn reserved_samples(rows: usize) -> usize {
     rows.min(SQL_QUERY_MAX_BODY_BYTES / MIN_DECODABLE_ROW_BYTES)
 }
 
+/// Columns `_query_range_v3_sql` does not turn into custom tags.
 const NON_TAG_COLUMNS: [&str; 12] = [
     "time",
     "value",

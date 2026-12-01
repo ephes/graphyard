@@ -1976,7 +1976,7 @@
        "application/json"
       ]
      ],
-     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": NaN}]"
+     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": NaN, \"metric\": \"host.disk_usage\"}]"
     }
    ],
    "divergence": "D-4",
@@ -2025,7 +2025,7 @@
    ],
    "error": {
     "class": "InfluxConfigurationError",
-    "message": "InfluxDB query result does not match selection"
+    "message": "InfluxDB query sample must be a finite number"
    }
   },
   {

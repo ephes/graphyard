@@ -1718,7 +1718,9 @@ V3_ROW_CASES: list[dict[str, Any]] = [
     {
         "name": "metric_foreign_before_bad_value",
         "responses": [
-            _json_ok('[{"time": "2026-10-21T11:00:00Z", "value": true, "metric": "foreign"}]')
+            _json_ok(
+                '[{"time": "2026-10-21T11:00:00Z", "value": true, "metric": "foreign"}]'
+            )
         ],
     },
     {
@@ -1793,7 +1795,11 @@ V3_ERROR_CASES: list[dict[str, Any]] = [
     {"name": "not_a_list", "responses": [_json_ok("{}")]},
     {
         "name": "nan_token",
-        "responses": [_json_ok('[{"time": "2026-10-21T11:00:00Z", "value": NaN}]')],
+        "responses": [
+            _json_ok(
+                '[{"time": "2026-10-21T11:00:00Z", "value": NaN, "metric": "host.disk_usage"}]'
+            )
+        ],
         "divergence": "D-4",
     },
     {"name": "bom", "responses": [_json_ok("﻿[]")]},
