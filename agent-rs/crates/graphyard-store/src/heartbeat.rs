@@ -36,8 +36,16 @@ pub struct HeartbeatRecord {
     pub success: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    static DETAILS_RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `json.dumps(details)` with the default separators and `ensure_ascii`.
 pub fn details_json(details: &[(String, i64)]) -> String {
+    #[cfg(test)]
+    DETAILS_RENDERS.set(DETAILS_RENDERS.get() + 1);
+
     let items: Vec<String> = details
         .iter()
         .map(|(key, value)| format!("{}: {value}", json_string(key)))
@@ -86,9 +94,9 @@ fn write_heartbeat(
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let details = details_json(&record.details);
     match existing {
         None => {
+            let details = details_json(&record.details);
             let last_success = record.success.then_some(now);
             transaction.execute(
                 "INSERT INTO pipeline_heartbeat (name, status, last_success, last_error, \
@@ -131,6 +139,7 @@ fn write_heartbeat(
                 transaction.commit()?;
                 return Ok(());
             }
+            let details = details_json(&record.details);
             let changed = transaction.execute(
                 "UPDATE pipeline_heartbeat SET status = ?, last_success = ?, last_error = ?, \
                  details = ?, updated_at = ? WHERE id = ?",
@@ -296,6 +305,38 @@ mod tests {
             older.close().unwrap();
             newer.close().unwrap();
         }
+    }
+
+    #[test]
+    fn only_full_heartbeat_writes_render_details() {
+        let db = common::TestDb::new();
+        let mut connection = db.raw();
+        let mut record = HeartbeatRecord {
+            name: "synthetic".into(),
+            status: StatusLevel::Warning,
+            last_error: "synthetic failure".into(),
+            details: (0..4096).map(|i| (format!("counter_{i}"), i)).collect(),
+            success: false,
+        };
+        DETAILS_RENDERS.set(0);
+        write_heartbeat(&mut connection, &record, "2026-11-08 12:01:00").unwrap();
+        assert_eq!(DETAILS_RENDERS.get(), 1, "insert should render details");
+        write_heartbeat(&mut connection, &record, "2026-11-08 12:00:00").unwrap();
+        assert_eq!(DETAILS_RENDERS.get(), 1, "stale no-op rendered details");
+
+        record.success = true;
+        write_heartbeat(&mut connection, &record, "2026-11-08 12:01:00").unwrap();
+        assert_eq!(
+            DETAILS_RENDERS.get(),
+            1,
+            "last-success update rendered details"
+        );
+        write_heartbeat(&mut connection, &record, "2026-11-08 12:02:00").unwrap();
+        assert_eq!(
+            DETAILS_RENDERS.get(),
+            2,
+            "fresh update should render details"
+        );
     }
 
     #[test]
