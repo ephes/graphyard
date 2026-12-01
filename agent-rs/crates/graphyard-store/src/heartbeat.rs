@@ -13,6 +13,7 @@
 //! Rust additionally fences status/details by observation time under the writer
 //! lock (first commit wins ties), while retaining the maximum successful time.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use graphyard_core::StatusLevel;
@@ -39,6 +40,9 @@ pub struct HeartbeatRecord {
 #[cfg(test)]
 thread_local! {
     static DETAILS_RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    // Enabled by the retry test on its own actor thread.
+    static WRITE_INPUTS: std::cell::RefCell<Option<Vec<(usize, usize)>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// `json.dumps(details)` with the default separators and `ensure_ascii`.
@@ -85,6 +89,13 @@ fn write_heartbeat(
     record: &HeartbeatRecord,
     now: &str,
 ) -> Result<(), StoreError> {
+    #[cfg(test)]
+    WRITE_INPUTS.with_borrow_mut(|inputs| {
+        if let Some(inputs) = inputs {
+            inputs.push((record.details.as_ptr() as usize, now.as_ptr() as usize));
+        }
+    });
+
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let existing: Option<(i64, Option<String>, Option<String>)> = transaction
         .query_row(
@@ -175,13 +186,15 @@ impl Store {
         record: HeartbeatRecord,
         now: UtcDateTime,
     ) -> Result<(), StoreError> {
-        let now = now_text(now)?;
+        let input = Arc::new((record, now_text(now)?));
         let mut attempt = 1;
         loop {
-            let job_record = record.clone();
-            let job_now = now.clone();
+            let input = Arc::clone(&input);
             let result = self
-                .call(move |connection| write_heartbeat(connection, &job_record, &job_now))
+                .call(move |connection| {
+                    let (record, now) = &*input;
+                    write_heartbeat(connection, record, now)
+                })
                 .await;
             match result {
                 Err(err) if attempt < ATTEMPTS && err.is_database_locked() => {
@@ -337,6 +350,51 @@ mod tests {
             2,
             "fresh update should render details"
         );
+    }
+
+    #[tokio::test]
+    async fn busy_retries_reuse_the_original_heartbeat_details() {
+        let db = common::TestDb::new();
+        let store = db.store();
+        store
+            .call(|connection| {
+                connection.busy_timeout(Duration::ZERO)?;
+                WRITE_INPUTS.replace(Some(Vec::new()));
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let holder = db.raw();
+        holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let record = HeartbeatRecord {
+            name: "synthetic".into(),
+            status: StatusLevel::Ok,
+            last_error: String::new(),
+            details: (0..4096).map(|i| (format!("counter_{i}"), i)).collect(),
+            success: true,
+        };
+        let original_details = record.details.as_ptr() as usize;
+        let error = store
+            .record_heartbeat(record, common::now("2026-11-08 12:00:00"))
+            .await
+            .unwrap_err();
+        assert!(error.is_database_locked());
+        holder.execute_batch("ROLLBACK").unwrap();
+
+        let attempts = store
+            .call(|_| Ok(WRITE_INPUTS.take().unwrap()))
+            .await
+            .unwrap();
+        assert_eq!(attempts.len(), ATTEMPTS as usize);
+        let timestamp = attempts[0].1;
+        assert!(
+            attempts
+                .iter()
+                .all(|&input| input == (original_details, timestamp)),
+            "retry used different record or timestamp storage: {attempts:?}"
+        );
+        store.close().unwrap();
     }
 
     #[test]

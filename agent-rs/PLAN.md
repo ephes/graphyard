@@ -970,7 +970,9 @@ statement or transaction short) and closes the connection.
   NULL unless success. Python reads the clock separately for `last_success`
   and `updated_at`; Rust writes one `now` (P2). Up to 3 attempts, retrying
   on SQLite's primary `SQLITE_BUSY` code (including extended BUSY codes)
-  with sleeps of 50 ms and 100 ms (await points in Rust). For a Python
+  with sleeps of 50 ms and 100 ms (await points in Rust). Rust shares the
+  immutable heartbeat record and formatted timestamp across actor attempts.
+  For a Python
   SQLite driver error without a code, the exact legacy `database is locked`
   message also qualifies. Python retries only standalone writes. Inside an
   existing Django transaction the caller owns rollback and any retry.

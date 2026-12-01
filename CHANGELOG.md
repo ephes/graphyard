@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share Rust heartbeat records and timestamps across SQLite busy retries.
+
 - Skip Rust heartbeat details serialization when the projection stays unchanged.
 
 - Reserve Rust InfluxDB v3 SQL sample capacity from the bounded response array.
