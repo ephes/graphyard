@@ -6,7 +6,7 @@
 
 - Skip Rust heartbeat details serialization when the projection stays unchanged.
 
-- Reserve Rust InfluxDB v3 SQL sample capacity from the bounded response array.
+- Reserve Rust InfluxDB v3 SQL sample capacity from the response array, capped by the rows the decoded-body limit can hold.
 
 - Validate InfluxDB v3 SQL row metrics before converting row contents, in the Python and Rust decoders alike, so a row outside the requested metric reports the selection mismatch.
 

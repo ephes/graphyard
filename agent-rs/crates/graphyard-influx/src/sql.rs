@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::error::QueryError;
 use crate::flux::{flux_timestamp, sample_value};
+use crate::query::SQL_QUERY_MAX_BODY_BYTES;
 use crate::window::QueryRange;
 
 /// `influx._sql_escape`: single quotes doubled.
@@ -73,6 +74,17 @@ fn parse_influx_ts(raw: &str) -> Result<Option<UtcDateTime>, QueryError> {
 }
 
 /// Columns `_query_range_v3_sql` does not turn into custom tags.
+/// A lower bound on the JSON size of a row that can decode
+/// (`{"time":"2026-01-01","value":0,"metric":""}` is 43 bytes).
+const MIN_DECODABLE_ROW_BYTES: usize = 32;
+
+/// Samples to reserve up front: one per row, but never more rows than the
+/// decoded-body cap can hold, so an array of tiny invalid elements cannot
+/// request a large allocation before the first row is rejected.
+fn reserved_samples(rows: usize) -> usize {
+    rows.min(SQL_QUERY_MAX_BODY_BYTES / MIN_DECODABLE_ROW_BYTES)
+}
+
 const NON_TAG_COLUMNS: [&str; 12] = [
     "time",
     "value",
@@ -100,7 +112,7 @@ pub fn sql_samples(rows: &Value, metric_name: &str) -> Result<Vec<MetricSample>,
             "Invalid response from InfluxDB v3 query API",
         ));
     };
-    let mut samples = Vec::with_capacity(rows.len());
+    let mut samples = Vec::with_capacity(reserved_samples(rows.len()));
     for row in rows {
         let invalid_row = || QueryError::config("Invalid InfluxDB query row");
         let Value::Object(row) = row else {
@@ -143,4 +155,16 @@ pub fn sql_samples(rows: &Value, metric_name: &str) -> Result<Vec<MetricSample>,
         });
     }
     Ok(samples)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reservation_is_bounded_by_the_body_cap() {
+        assert_eq!(reserved_samples(1025), 1025);
+        let cap = SQL_QUERY_MAX_BODY_BYTES / MIN_DECODABLE_ROW_BYTES;
+        assert_eq!(reserved_samples(5_000_000), cap);
+    }
 }
