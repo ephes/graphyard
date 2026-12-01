@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate Rust InfluxDB v3 SQL row metrics before converting row contents.
+
 - Preserve a Rust one-shot run failure observed when handling a shutdown signal.
 
 - Report Rust SQLite shutdown errors alongside an already reported run failure.

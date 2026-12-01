@@ -92,6 +92,32 @@ fn sql_decoder_requires_a_matching_metric_in_every_row() {
     assert_eq!(sql_samples(&numeric, "42").unwrap()[0].metric, "42");
 }
 
+#[test]
+fn sql_decoder_checks_metric_before_row_content() {
+    for (time, value, content_error) in [
+        ("invalid time", json!(1), "Invalid InfluxDB query timestamp"),
+        (
+            "2026-03-04T11:59:59Z",
+            json!("invalid value"),
+            "InfluxDB query sample must be a finite number",
+        ),
+    ] {
+        let mut row = json!({"time": time, "value": value});
+        for metric in [None, Some("foreign"), Some("cpu")] {
+            if let Some(metric) = metric {
+                row["metric"] = json!(metric);
+            }
+            let err = sql_samples(&json!([row]), "cpu").unwrap_err();
+            let expected = if metric == Some("cpu") {
+                content_error
+            } else {
+                "InfluxDB query result does not match selection"
+            };
+            assert_eq!(err.to_string(), expected);
+        }
+    }
+}
+
 /// Cases where Rust diverges on purpose (PLAN.md 2.4): the expected Rust
 /// error instead of the Python result.
 fn divergence(case: &Value) -> Option<(&'static str, &'static str)> {

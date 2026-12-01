@@ -1644,7 +1644,11 @@ V3_ROW_CASES: list[dict[str, Any]] = [
     ],
     {
         "name": "overflow_number_token",
-        "responses": [_json_ok('[{"time": "2026-10-21T11:00:00Z", "value": 1e999}]')],
+        "responses": [
+            _json_ok(
+                '[{"time": "2026-10-21T11:00:00Z", "value": 1e999, "metric": "host.disk_usage"}]'
+            )
+        ],
     },
     {
         "name": "value_types",
@@ -1661,11 +1665,19 @@ V3_ROW_CASES: list[dict[str, Any]] = [
     },
     {
         "name": "bool_value",
-        "responses": [_json_ok('[{"time": "2026-10-21T11:00:00Z", "value": true}]')],
+        "responses": [
+            _json_ok(
+                '[{"time": "2026-10-21T11:00:00Z", "value": true, "metric": "host.disk_usage"}]'
+            )
+        ],
     },
     {
         "name": "list_value",
-        "responses": [_json_ok('[{"time": "2026-10-21T11:00:00Z", "value": [1]}]')],
+        "responses": [
+            _json_ok(
+                '[{"time": "2026-10-21T11:00:00Z", "value": [1], "metric": "host.disk_usage"}]'
+            )
+        ],
     },
     {
         "name": "rows_skipped",
@@ -1693,7 +1705,11 @@ V3_ROW_CASES: list[dict[str, Any]] = [
     },
     {
         "name": "time_out_of_range_after_utc",
-        "responses": [_json_ok('[{"time": "0001-01-01T00:00:00+01:00", "value": 1}]')],
+        "responses": [
+            _json_ok(
+                '[{"time": "0001-01-01T00:00:00+01:00", "value": 1, "metric": "host.disk_usage"}]'
+            )
+        ],
     },
     {
         "name": "tag_values_are_str",
