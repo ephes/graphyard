@@ -15,7 +15,8 @@ rounds 87 to 99, release `agent-rs-v0.4.1` (the first one built locally) the
 later agent fixes, release `agent-rs-v0.4.2` the agent fixes merged after it,
 release `agent-rs-v0.4.3` the Home Assistant entity metadata and climate
 attributes of the env scan, release `agent-rs-v0.4.4` the agent fixes merged
-after it (CHANGELOG). S1: the workspace, the toolchain pin,
+after it, release `agent-rs-v0.4.5` the agent fixes merged after 0.4.4
+(CHANGELOG). S1: the workspace, the toolchain pin,
 the cargo-deny policy, the CI `rust` job, the `just rs-*` recipes, the shared
 model types (`graphyard_core::model`) and the fixture pipeline with its drift
 test. S2: the CPython compatibility helpers (`graphyard_core::pycompat`), the
@@ -694,8 +695,9 @@ to `e6384ce`) ran `agent-rs-v0.4.1`, the first release built locally
 (graphyard source pinned to `2308723`) ran `agent-rs-v0.4.2` (T1 18:25:43
 UTC). Since 2026-11-24 the deploy of ops-control `76553901` runs
 `agent-rs-v0.4.3` (first start 16:32:16 UTC; its 24 h gate passed on
-2026-11-25); 0.4.2 stays installed as the rollback target.
-`agent-rs-v0.4.4` is published (2026-11-25) and not yet deployed.
+2026-11-25). Since 2026-11-26 the deploy of ops-control `ca1db46f` runs
+`agent-rs-v0.4.4` (T1 10:01:07 UTC; its 24 h gate passed on 2026-11-27);
+0.4.3 stays installed as the rollback target.
 
 | Tag | Commit | Archive sha256 |
 | --- | --- | --- |

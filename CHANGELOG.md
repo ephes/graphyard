@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Rust agent (`agent-rs/`): version 0.4.5, released as `agent-rs-v0.4.5`
+  (built and published locally by `agent-rs/scripts/local_release.py`). It
+  carries the Rust agent fixes merged since `agent-rs-v0.4.4` (entries below):
+  shutdown settlement (an in-flight metric attempt gets 500 ms, condition
+  sweeps drain, SQLite actor shutdown and panics are reported, a finished
+  one-shot failure survives the signal); InfluxDB v3 SQL rows checked for
+  their metric first, with sample capacity capped by the body limit; cheaper
+  heartbeat writes; isolation of unreadable collector and condition rows,
+  schedule overflows and over-1 MiB configs and tag filters; the exact enable
+  flag `1`; paged due and manual collector sweeps; claims fenced by the
+  definition's update timestamp and refused at the lease deadline; partial
+  heartbeats after store errors; `chrono` replaced by `jiff`; `cookie` and
+  `url` advisory updates. No new schema: `--check-schema` still needs
+  graphyard migration `0015_alter_conditiondefinition_breach_minutes_and_more`.
+
 - Share Rust heartbeat records and timestamps across SQLite busy retries.
 
 - Skip Rust heartbeat details serialization when the projection stays unchanged.

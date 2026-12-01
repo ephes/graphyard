@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "graphyard-agent"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "clap",
  "futures-util",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "graphyard-collect"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "graphyard-core"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "fancy-regex",
  "indexmap",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "graphyard-influx"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "bytes",
  "csv",
@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "graphyard-store"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "graphyard-core",
  "indexmap",
