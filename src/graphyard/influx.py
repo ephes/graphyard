@@ -1023,6 +1023,12 @@ def _query_range_v3_sql(
         if not isinstance(row, dict):
             raise InfluxConfigurationError("Invalid InfluxDB query row")
 
+        # Check the selection before decoding time or value, so a row outside
+        # the requested metric reports the mismatch, not its content.
+        metric = str(row["metric"]) if "metric" in row else None
+        if metric is None or metric != metric_name:
+            raise InfluxConfigurationError(_QUERY_SELECTION_MISMATCH)
+
         row_value = row.get("value")
         row_time = row.get("time")
         if row_value is None or not isinstance(row_time, str):
@@ -1034,9 +1040,6 @@ def _query_range_v3_sql(
             raise InfluxConfigurationError("Invalid InfluxDB query timestamp") from None
 
         value = _parse_query_value(row_value)
-        metric = str(row["metric"]) if "metric" in row else None
-        if metric is None or metric != metric_name:
-            raise InfluxConfigurationError(_QUERY_SELECTION_MISMATCH)
 
         samples.append(
             MetricSample(

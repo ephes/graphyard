@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::error::QueryError;
 use crate::flux::{flux_timestamp, sample_value};
+use crate::query::SQL_QUERY_MAX_BODY_BYTES;
 use crate::window::QueryRange;
 
 /// `influx._sql_escape`: single quotes doubled.
@@ -72,6 +73,17 @@ fn parse_influx_ts(raw: &str) -> Result<Option<UtcDateTime>, QueryError> {
     }
 }
 
+/// A lower bound on the JSON size of a row that can decode
+/// (`{"time":"2026-01-01","value":0,"metric":""}` is 43 bytes).
+const MIN_DECODABLE_ROW_BYTES: usize = 32;
+
+/// Samples to reserve up front: one per row, but never more rows than the
+/// decoded-body cap can hold, so an array of tiny invalid elements cannot
+/// request a large allocation before the first row is rejected.
+fn reserved_samples(rows: usize) -> usize {
+    rows.min(SQL_QUERY_MAX_BODY_BYTES / MIN_DECODABLE_ROW_BYTES)
+}
+
 /// Columns `_query_range_v3_sql` does not turn into custom tags.
 const NON_TAG_COLUMNS: [&str; 12] = [
     "time",
@@ -92,20 +104,25 @@ const NON_TAG_COLUMNS: [&str; 12] = [
 ///
 /// # Errors
 /// `Invalid response from InfluxDB v3 query API` when the document is not a
-/// list; missing or malformed row/time/value evidence; or a row whose
-/// metric column is absent or does not match after Python string conversion.
+/// list, or an invalid row. For each object, its metric column must match after
+/// Python string conversion before time and value are decoded.
 pub fn sql_samples(rows: &Value, metric_name: &str) -> Result<Vec<MetricSample>, QueryError> {
     let Value::Array(rows) = rows else {
         return Err(QueryError::config(
             "Invalid response from InfluxDB v3 query API",
         ));
     };
-    let mut samples = Vec::new();
+    let mut samples = Vec::with_capacity(reserved_samples(rows.len()));
     for row in rows {
         let invalid_row = || QueryError::config("Invalid InfluxDB query row");
         let Value::Object(row) = row else {
             return Err(invalid_row());
         };
+        let metric = row
+            .get("metric")
+            .map(py_str)
+            .filter(|metric| metric == metric_name)
+            .ok_or_else(QueryError::selection_mismatch)?;
         let present = |key: &str| row.get(key).filter(|value| !value.is_null());
         let (Some(value), Some(Value::String(time))) = (present("value"), present("time")) else {
             return Err(invalid_row());
@@ -115,11 +132,6 @@ pub fn sql_samples(rows: &Value, metric_name: &str) -> Result<Vec<MetricSample>,
             .map_err(|_| invalid_time())?
             .ok_or_else(invalid_time)?;
         let value = sample_value(&py_str(value))?;
-        let metric = row
-            .get("metric")
-            .map(py_str)
-            .filter(|metric| metric == metric_name)
-            .ok_or_else(QueryError::selection_mismatch)?;
         let optional = |key: &str| present(key).map(py_str);
         let tags: Tags = row
             .iter()
@@ -143,4 +155,16 @@ pub fn sql_samples(rows: &Value, metric_name: &str) -> Result<Vec<MetricSample>,
         });
     }
     Ok(samples)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reservation_is_bounded_by_the_body_cap() {
+        assert_eq!(reserved_samples(1025), 1025);
+        let cap = SQL_QUERY_MAX_BODY_BYTES / MIN_DECODABLE_ROW_BYTES;
+        assert_eq!(reserved_samples(5_000_000), cap);
+    }
 }

@@ -5,8 +5,8 @@
 //! and a signal future beside it. On SIGTERM or SIGINT, stop scheduling
 //! and give the active metric or continuous condition attempt up to 500 ms
 //! to finish. An SQLite statement sent to the DB thread completes before it closes.
-//! The remaining grace is available to blocking runtime work. Exit 0 on
-//! either signal.
+//! The remaining grace is available to blocking runtime work. A completed
+//! one-shot failure or a database close failure still exits 1.
 
 use std::cell::Cell;
 use std::future::Future;
@@ -104,6 +104,8 @@ pub fn signals() -> std::io::Result<impl Future<Output = Shutdown>> {
 struct Agent<'a, E, S, C> {
     stopping: &'a Cell<bool>,
     draining: &'a Cell<bool>,
+    /// Set once a finished metric or condition run failed.
+    failed: &'a Cell<bool>,
     drain_conditions: bool,
     pub store: Store,
     pub executors: E,
@@ -129,7 +131,7 @@ impl<E: SpecExecutors, S: ConditionSamples, C: Clock> Runner for Agent<'_, E, S,
         )
         .await;
         self.draining.set(false);
-        match run {
+        let succeeded = match run {
             Ok(run) => {
                 print_stdout(format_args!(
                     "Metric specs: total={} failed={} warning={} ingested={} skipped={}",
@@ -148,7 +150,9 @@ impl<E: SpecExecutors, S: ConditionSamples, C: Clock> Runner for Agent<'_, E, S,
                 print_stderr(format_args!("Metric collection failed: {err}"));
                 false
             }
-        }
+        };
+        self.failed.set(self.failed.get() || !succeeded);
+        succeeded
     }
 
     async fn conditions(&mut self) -> bool {
@@ -163,7 +167,7 @@ impl<E: SpecExecutors, S: ConditionSamples, C: Clock> Runner for Agent<'_, E, S,
         )
         .await;
         self.draining.set(false);
-        match run {
+        let succeeded = match run {
             Ok(run) => {
                 print_stdout(format_args!(
                     "Condition eval: evaluated={} failed={}",
@@ -180,7 +184,9 @@ impl<E: SpecExecutors, S: ConditionSamples, C: Clock> Runner for Agent<'_, E, S,
                 print_stderr(format_args!("Condition eval failed: {err}"));
                 false
             }
-        }
+        };
+        self.failed.set(self.failed.get() || !succeeded);
+        succeeded
     }
 }
 
@@ -269,6 +275,18 @@ async fn open_and_verify(db: &Path, settings: &Settings, loops: &Loops) -> Resul
     Ok(store)
 }
 
+fn settle_store_close(
+    succeeded: bool,
+    closed: Result<(), StoreError>,
+    report: impl FnOnce(StoreError) -> ExitCode,
+) -> ExitCode {
+    match closed {
+        Err(error) => report(error),
+        Ok(()) if succeeded => ExitCode::SUCCESS,
+        Ok(()) => ExitCode::FAILURE,
+    }
+}
+
 /// End the runtime with the grace for blocking work and report the signal.
 fn finish(
     runtime: tokio::runtime::Runtime,
@@ -281,6 +299,46 @@ fn finish(
     }
     runtime.shutdown_timeout(grace);
     code
+}
+
+/// Run `work` until it ends or `shutdown` fires. On a signal, a draining
+/// attempt may finish within the grace and its result counts; otherwise the
+/// work is dropped without another poll, so it starts nothing new. In
+/// `--run-once` a run that already finished with a failure (`failed`)
+/// still yields failure; cancelled work counts as success.
+async fn run_until_shutdown(
+    work: impl Future<Output = bool>,
+    shutdown: impl Future<Output = Shutdown>,
+    run_once: bool,
+    stopping: &Cell<bool>,
+    draining: &Cell<bool>,
+    failed: &Cell<bool>,
+) -> (Option<Shutdown>, bool, Option<Instant>) {
+    tokio::pin!(work);
+    tokio::select! {
+        biased;
+        signal = shutdown => {
+            let deadline = Instant::now() + SHUTDOWN_GRACE;
+            stopping.set(true);
+            let settled = || {
+                let succeeded = !(run_once && failed.get());
+                if !succeeded {
+                    // The dropped work cannot report its failure itself.
+                    print_stderr("CommandError: One or more enabled agent loops failed.");
+                }
+                succeeded
+            };
+            let succeeded = if draining.get() {
+                tokio::time::timeout_at(deadline.into(), &mut work)
+                    .await
+                    .unwrap_or_else(|_| settled())
+            } else {
+                settled()
+            };
+            (Some(signal), succeeded, Some(deadline))
+        },
+        succeeded = &mut work => (None, succeeded, None),
+    }
 }
 
 /// Register the signal handlers (`shutdown`, called inside the runtime),
@@ -338,9 +396,11 @@ where
     let settings = Arc::new(settings);
     let stopping = Cell::new(false);
     let draining = Cell::new(false);
+    let failed = Cell::new(false);
     let mut agent = Agent {
         stopping: &stopping,
         draining: &draining,
+        failed: &failed,
         drain_conditions: !loops.run_once,
         store: store.clone(),
         executors: Collectors {
@@ -355,40 +415,29 @@ where
         clock: SystemClock,
         stale_warning_seconds: settings.condition_data_stale_warning_seconds.clone(),
     };
-    let ended = runtime.block_on(async {
-        let work = async {
-            if loops.run_once {
-                let succeeded = scheduler::run_once(&mut agent, &loops).await;
-                if !succeeded {
-                    print_stderr("CommandError: One or more enabled agent loops failed.");
-                }
-                succeeded
-            } else {
-                scheduler::run_forever(&mut agent, &loops).await;
-                true
+    let work = async {
+        if loops.run_once {
+            let succeeded = scheduler::run_once(&mut agent, &loops).await;
+            if !succeeded {
+                print_stderr("CommandError: One or more enabled agent loops failed.");
             }
-        };
-        tokio::pin!(work);
-        tokio::select! {
-            biased;
-            signal = &mut shutdown => {
-                let deadline = Instant::now() + SHUTDOWN_GRACE;
-                stopping.set(true);
-                if draining.get() {
-                    let _ = tokio::time::timeout_at(deadline.into(), &mut work).await;
-                }
-                (Some(signal), true, Some(deadline))
-            },
-            succeeded = &mut work => (None, succeeded, None),
+            succeeded
+        } else {
+            scheduler::run_forever(&mut agent, &loops).await;
+            true
         }
-    });
+    };
+    let ended = runtime.block_on(run_until_shutdown(
+        work,
+        shutdown,
+        loops.run_once,
+        &stopping,
+        &draining,
+        &failed,
+    ));
     // The main task is gone: wait for the statement the DB thread runs.
     let closed = store.close();
-    let code = if ended.1 {
-        closed.map_or_else(database_close_error, |()| ExitCode::SUCCESS)
-    } else {
-        ExitCode::FAILURE
-    };
+    let code = settle_store_close(ended.1, closed, database_close_error);
     finish(
         runtime,
         ended.0,
@@ -479,4 +528,91 @@ fn command_entry() -> ExitCode {
         writer,
     };
     run_agent(config, signals)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_store_panic_even_after_run_failure() {
+        for succeeded in [false, true] {
+            let reported = Cell::new(false);
+            let code = settle_store_close(succeeded, Err(StoreError::ThreadPanicked), |error| {
+                assert!(matches!(error, StoreError::ThreadPanicked));
+                reported.set(true);
+                ExitCode::FAILURE
+            });
+            assert_eq!(code, ExitCode::FAILURE);
+            assert!(reported.get(), "missing database close diagnostic");
+        }
+    }
+
+    #[tokio::test]
+    async fn signal_keeps_finished_failure_without_polling_work_again() {
+        use std::future::{poll_fn, ready};
+        use std::task::Poll;
+
+        let stopping = Cell::new(false);
+        let draining = Cell::new(false);
+        for (run_once, failed_before, expected) in [
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+        ] {
+            stopping.set(false);
+            let failed = Cell::new(failed_before);
+            let polled_after_stop = Cell::new(false);
+            let work = poll_fn(|_| {
+                if stopping.get() {
+                    // A further poll could start a new SQLite write.
+                    polled_after_stop.set(true);
+                }
+                Poll::Ready(true)
+            });
+            let (signal, succeeded, deadline) = run_until_shutdown(
+                work,
+                ready(Shutdown::Terminate),
+                run_once,
+                &stopping,
+                &draining,
+                &failed,
+            )
+            .await;
+            assert_eq!(signal, Some(Shutdown::Terminate));
+            assert_eq!(succeeded, expected);
+            assert!(deadline.is_some());
+            assert!(!polled_after_stop.get(), "work polled after the signal");
+        }
+    }
+
+    #[tokio::test]
+    async fn signal_preserves_failure_completed_during_drain() {
+        use std::future::poll_fn;
+        use std::task::Poll;
+
+        let stopping = Cell::new(false);
+        let draining = Cell::new(false);
+        let work = poll_fn(|cx| {
+            if stopping.get() {
+                Poll::Ready(false)
+            } else {
+                draining.set(true);
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+        });
+        let shutdown = poll_fn(|_| {
+            if draining.get() {
+                Poll::Ready(Shutdown::Interrupt)
+            } else {
+                Poll::Pending
+            }
+        });
+        let failed = Cell::new(false);
+        let (signal, succeeded, _) =
+            run_until_shutdown(work, shutdown, true, &stopping, &draining, &failed).await;
+        assert_eq!(signal, Some(Shutdown::Interrupt));
+        assert!(!succeeded);
+    }
 }

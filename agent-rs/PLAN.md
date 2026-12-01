@@ -169,9 +169,9 @@ that differs is a bug.
 - **D-1 Signals.** SIGTERM: Python dies by the default signal action at any
   point; Rust stops starting new work, gives an active metric attempt or a
   continuous condition evaluation up to 500 ms to finish and persist its
-  outcome, and otherwise
-  stops at the next await point (an in-flight SQLite statement completes
-  first), prints nothing and exits 0. A metric sweep stopped this way with
+  outcome, and otherwise stops at the next await point. An in-flight SQLite
+  statement completes before the store closes. Signal cancellation by itself
+  exits 0. A metric sweep stopped this way with
   counted outcomes and unstarted specs publishes a partial
   `metric_collectors` heartbeat (`partial: 1`, `partial run: agent
   shutdown`, section 3.4). An interrupted continuous condition sweep with
@@ -180,7 +180,10 @@ that differs is a bug.
   killed sweep. systemd reports both as
   "Deactivated successfully". SIGINT behaves like Python's
   `KeyboardInterrupt` handler: stdout `graphyard-agent interrupted, exiting`,
-  exit 0. Rust does the same during `--run-once`, where Python's handler is
+  exit 0 on cancellation. In `--run-once`, a metric or condition run that
+  already finished with a failure before the signal, or a failure completed
+  during the drain, still exits 1. Pending work is dropped without another
+  poll, so it starts no new SQLite write. Python's handler is
   not active (the interrupt escapes `handle`: a traceback, and the process
   ends by SIGINT).
 - **D-2 Startup schema check.** Python starts against any database and fails
@@ -464,9 +467,10 @@ open runs off the runtime thread, so a SIGTERM or SIGINT while the startup
 waits on a locked database ends the agent as in D-1 (exit 0; the open or
 schema read in flight is abandoned, neither writes).
 
-Exit codes: 0 successful `--run-once`, SIGINT or SIGTERM; 1 failed enabled
-one-shot work, `CommandError`, invalid environment value or schema/database
-failure; 2 usage error. One-shot runs both enabled loops, collecting nonzero
+Exit codes are 0 for successful `--run-once` or signal cancellation, 1 for
+failed one-shot work (including failure observed while handling a signal),
+`CommandError`, invalid environment values or schema/database failures, and 2
+for usage errors. One-shot runs both enabled loops, collecting nonzero
 failed counters and run exceptions, then prints
 `CommandError: One or more enabled agent loops failed.` and exits 1 if needed.
 Warnings alone succeed. Continuous mode still isolates failures and retries
@@ -968,7 +972,9 @@ statement or transaction short) and closes the connection.
   NULL unless success. Python reads the clock separately for `last_success`
   and `updated_at`; Rust writes one `now` (P2). Up to 3 attempts, retrying
   on SQLite's primary `SQLITE_BUSY` code (including extended BUSY codes)
-  with sleeps of 50 ms and 100 ms (await points in Rust). For a Python
+  with sleeps of 50 ms and 100 ms (await points in Rust). Rust shares the
+  immutable heartbeat record and formatted timestamp across actor attempts.
+  For a Python
   SQLite driver error without a code, the exact legacy `database is locked`
   message also qualifies. Python retries only standalone writes. Inside an
   existing Django transaction the caller owns rollback and any retry.
@@ -1452,11 +1458,13 @@ transport later fails. A measurement starting with `#` logs the client's
   scheme-less `INFLUX_URL`), `UnicodeEncodeError` for a non-ASCII token,
   `LocalProtocolError` for a control character in it; invalid JSON, size
   and deadline). The httpx request log line is written once the response
-  headers arrive. Rows: non-objects and rows without `value`/`time` are
-  skipped, `time` goes through `_parse_influx_ts(str(time))` (every `Z`
-  replaced, a `ValueError` skips the row, the UTC conversion's
-  `OverflowError` propagates), values and tags as `str()` of the JSON value
-  (`None`, `True`, dict/list repr).
+  headers arrive. Rust rejects non-array responses, reserves sample space for
+  the decoded array within the body cap, and rejects non-object rows. For
+  each object both agents check the requested metric against Python's string
+  conversion of the metric column before checking or decoding time, value or
+  tags. Missing or
+  conflicting metric evidence rejects the whole response. In scoped rows,
+  missing or malformed timestamps and unusable values still fail the response.
 - `auto`: v2 first; only a 404 falls back to v3; any other error propagates.
 
 ---

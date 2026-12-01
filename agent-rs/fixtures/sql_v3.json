@@ -673,7 +673,7 @@
        "application/json"
       ]
      ],
-     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": 1e999}]"
+     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": 1e999, \"metric\": \"host.disk_usage\"}]"
     }
    ],
    "settings": {
@@ -872,7 +872,7 @@
        "application/json"
       ]
      ],
-     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": true}]"
+     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": true, \"metric\": \"host.disk_usage\"}]"
     }
    ],
    "settings": {
@@ -935,7 +935,7 @@
        "application/json"
       ]
      ],
-     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": [1]}]"
+     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": [1], \"metric\": \"host.disk_usage\"}]"
     }
    ],
    "settings": {
@@ -1124,7 +1124,7 @@
        "application/json"
       ]
      ],
-     "body": "[{\"time\": \"0001-01-01T00:00:00+01:00\", \"value\": 1}]"
+     "body": "[{\"time\": \"0001-01-01T00:00:00+01:00\", \"value\": 1, \"metric\": \"host.disk_usage\"}]"
     }
    ],
    "settings": {
@@ -1173,6 +1173,132 @@
    "error": {
     "class": "InfluxConfigurationError",
     "message": "Invalid InfluxDB query timestamp"
+   }
+  },
+  {
+   "name": "metric_missing_before_bad_time",
+   "responses": [
+    {
+     "status": 200,
+     "reason": "OK",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ]
+     ],
+     "body": "[{\"time\": \"invalid time\", \"value\": 1}]"
+    }
+   ],
+   "settings": {
+    "INFLUX_TOKEN": "test-token",
+    "INFLUX_ORG": "graphyard",
+    "INFLUX_BUCKET": "graphyard",
+    "INFLUX_MEASUREMENT": "graphyard_metrics",
+    "INFLUX_TIMEOUT_MS": 10000,
+    "INFLUX_API_MODE": "v3"
+   },
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/api/v3/query_sql",
+     "headers": [
+      [
+       "user-agent",
+       "python-httpx/0.28.1"
+      ],
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer test-token"
+      ],
+      [
+       "accept-encoding",
+       "identity"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ]
+     ],
+     "body": "{\"db\":\"graphyard\",\"q\":\"select * from \\\"graphyard_metrics\\\" where time >= '2026-10-21T11:00:00Z' and time < '2026-10-21T12:00:00.500000Z' and metric = 'host.disk_usage' order by time asc\"}"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "HTTP Request: POST http://{server}/api/v3/query_sql \"HTTP/1.1 200 OK\""
+    ]
+   ],
+   "error": {
+    "class": "InfluxConfigurationError",
+    "message": "InfluxDB query result does not match selection"
+   }
+  },
+  {
+   "name": "metric_foreign_before_bad_value",
+   "responses": [
+    {
+     "status": 200,
+     "reason": "OK",
+     "headers": [
+      [
+       "Content-Type",
+       "application/json"
+      ]
+     ],
+     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": true, \"metric\": \"foreign\"}]"
+    }
+   ],
+   "settings": {
+    "INFLUX_TOKEN": "test-token",
+    "INFLUX_ORG": "graphyard",
+    "INFLUX_BUCKET": "graphyard",
+    "INFLUX_MEASUREMENT": "graphyard_metrics",
+    "INFLUX_TIMEOUT_MS": 10000,
+    "INFLUX_API_MODE": "v3"
+   },
+   "requests": [
+    {
+     "method": "POST",
+     "target": "/api/v3/query_sql",
+     "headers": [
+      [
+       "user-agent",
+       "python-httpx/0.28.1"
+      ],
+      [
+       "accept",
+       "application/json"
+      ],
+      [
+       "authorization",
+       "Bearer test-token"
+      ],
+      [
+       "accept-encoding",
+       "identity"
+      ],
+      [
+       "content-type",
+       "application/json"
+      ]
+     ],
+     "body": "{\"db\":\"graphyard\",\"q\":\"select * from \\\"graphyard_metrics\\\" where time >= '2026-10-21T11:00:00Z' and time < '2026-10-21T12:00:00.500000Z' and metric = 'host.disk_usage' order by time asc\"}"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "HTTP Request: POST http://{server}/api/v3/query_sql \"HTTP/1.1 200 OK\""
+    ]
+   ],
+   "error": {
+    "class": "InfluxConfigurationError",
+    "message": "InfluxDB query result does not match selection"
    }
   },
   {
@@ -1850,7 +1976,7 @@
        "application/json"
       ]
      ],
-     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": NaN}]"
+     "body": "[{\"time\": \"2026-10-21T11:00:00Z\", \"value\": NaN, \"metric\": \"host.disk_usage\"}]"
     }
    ],
    "divergence": "D-4",

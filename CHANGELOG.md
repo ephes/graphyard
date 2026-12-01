@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Share Rust heartbeat records and timestamps across SQLite busy retries.
+
+- Skip Rust heartbeat details serialization when the projection stays unchanged.
+
+- Reserve Rust InfluxDB v3 SQL sample capacity from the response array, capped by the rows the decoded-body limit can hold.
+
+- Validate InfluxDB v3 SQL row metrics before converting row contents, in the Python and Rust decoders alike, so a row outside the requested metric reports the selection mismatch.
+
+- Preserve a Rust one-shot run failure that finished before a shutdown signal, without polling cancelled work again, and print the usual `CommandError` line for it.
+
+- Report Rust SQLite shutdown errors alongside an already reported run failure.
+
 - Check each InfluxDB v3 SQL row's metric in the Python and Rust decoders.
   A missing or conflicting metric fails the complete response.
 

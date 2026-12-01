@@ -150,8 +150,8 @@ running. Every synchronous closer waits for the same DB thread and connection
 to retire. Actor panic drops queued jobs and replies, releasing permits and
 returning `ThreadGone` to operation callers. Every closer gets
 `Err(StoreError::ThreadPanicked)`, including when the original caller was
-cancelled. The CLI reports a shutdown failure when no earlier failure was
-observed.
+cancelled. The CLI reports a database close failure even when a run failure has already
+been reported. Either failure results in exit code 1.
 
 Registry lookups and last-seen updates split large batches at the connection's
 SQLite variable limit. Subject type/ID pairs and encounter order stay distinct;
@@ -165,7 +165,8 @@ Rust heartbeat projection compares observation timestamps while holding the
 writer reservation. Older observations cannot replace current status, error,
 details or `updated_at`; equal times retain the first committed projection.
 Successful observations, including delayed/equal-time ones, retain the maximum
-`last_success` without changing a newer projection. If SQLite ignores an update
+`last_success` without changing a newer projection. The writer serializes
+details only for inserts and full projection updates. If SQLite ignores an update
 that would advance `last_success`, the store returns a storage error and rolls
 back the transaction. Fresh transitions still publish normally. Independent
 store handles exercise reordered commits.
@@ -303,9 +304,10 @@ stderr carries
 the log records as bare messages (INFO and above from the agent's crates,
 warnings from libraries), `CommandError: ...` and the `Metric collection
 failed: ...` / `Condition eval failed: ...` lines. Exit codes: 0 for
-a successful `--run-once`, SIGINT and SIGTERM; 1 if an enabled one-shot loop
-reports failed work or a run error, or for a `CommandError`, an invalid environment value, a missing database or a failed
-schema check; 2 for a usage error. `--influx-write-file PATH` appends every
+a successful `--run-once` or signal cancellation of pending work. A one-shot
+run that already finished with a failure before SIGINT or SIGTERM, or that
+fails during the shutdown grace period, still exits 1. Command, environment, database and schema
+failures also exit 1. Usage errors exit 2. `--influx-write-file PATH` appends every
 batch the agent would write with a `# write <utc> points=<n> bytes=<b>`
 header, its line protocol and a matching `# commit` trailer, then syncs and
 counts it as written; queries still go to InfluxDB.
