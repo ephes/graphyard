@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve a Rust one-shot run failure observed when handling a shutdown signal.
+
 - Report Rust SQLite shutdown errors alongside an already reported run failure.
 
 - Check each InfluxDB v3 SQL row's metric in the Python and Rust decoders.

@@ -169,9 +169,9 @@ that differs is a bug.
 - **D-1 Signals.** SIGTERM: Python dies by the default signal action at any
   point; Rust stops starting new work, gives an active metric attempt or a
   continuous condition evaluation up to 500 ms to finish and persist its
-  outcome, and otherwise
-  stops at the next await point (an in-flight SQLite statement completes
-  first), prints nothing and exits 0. A metric sweep stopped this way with
+  outcome, and otherwise stops at the next await point. An in-flight SQLite
+  statement completes before the store closes. Signal cancellation by itself
+  exits 0. A metric sweep stopped this way with
   counted outcomes and unstarted specs publishes a partial
   `metric_collectors` heartbeat (`partial: 1`, `partial run: agent
   shutdown`, section 3.4). An interrupted continuous condition sweep with
@@ -180,7 +180,8 @@ that differs is a bug.
   killed sweep. systemd reports both as
   "Deactivated successfully". SIGINT behaves like Python's
   `KeyboardInterrupt` handler: stdout `graphyard-agent interrupted, exiting`,
-  exit 0. Rust does the same during `--run-once`, where Python's handler is
+  exit 0 on cancellation. In `--run-once`, a failed result ready at signal
+  handling or completed during the drain still exits 1. Python's handler is
   not active (the interrupt escapes `handle`: a traceback, and the process
   ends by SIGINT).
 - **D-2 Startup schema check.** Python starts against any database and fails
@@ -464,9 +465,10 @@ open runs off the runtime thread, so a SIGTERM or SIGINT while the startup
 waits on a locked database ends the agent as in D-1 (exit 0; the open or
 schema read in flight is abandoned, neither writes).
 
-Exit codes: 0 successful `--run-once`, SIGINT or SIGTERM; 1 failed enabled
-one-shot work, `CommandError`, invalid environment value or schema/database
-failure; 2 usage error. One-shot runs both enabled loops, collecting nonzero
+Exit codes are 0 for successful `--run-once` or signal cancellation, 1 for
+failed one-shot work (including failure observed while handling a signal),
+`CommandError`, invalid environment values or schema/database failures, and 2
+for usage errors. One-shot runs both enabled loops, collecting nonzero
 failed counters and run exceptions, then prints
 `CommandError: One or more enabled agent loops failed.` and exits 1 if needed.
 Warnings alone succeed. Continuous mode still isolates failures and retries

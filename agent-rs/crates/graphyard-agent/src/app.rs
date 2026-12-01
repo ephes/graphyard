@@ -5,8 +5,8 @@
 //! and a signal future beside it. On SIGTERM or SIGINT, stop scheduling
 //! and give the active metric or continuous condition attempt up to 500 ms
 //! to finish. An SQLite statement sent to the DB thread completes before it closes.
-//! The remaining grace is available to blocking runtime work. Exit 0 on
-//! either signal.
+//! The remaining grace is available to blocking runtime work. A completed
+//! one-shot failure or a database close failure still exits 1.
 
 use std::cell::Cell;
 use std::future::Future;
@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::Parser as _;
+use futures_util::FutureExt as _;
 use num_bigint::BigInt;
 
 use graphyard_collect::http::HttpContext;
@@ -295,6 +296,35 @@ fn finish(
     code
 }
 
+async fn run_until_shutdown(
+    work: impl Future<Output = bool>,
+    shutdown: impl Future<Output = Shutdown>,
+    run_once: bool,
+    stopping: &Cell<bool>,
+    draining: &Cell<bool>,
+) -> (Option<Shutdown>, bool, Option<Instant>) {
+    tokio::pin!(work);
+    tokio::select! {
+        biased;
+        signal = shutdown => {
+            let deadline = Instant::now() + SHUTDOWN_GRACE;
+            stopping.set(true);
+            let succeeded = if draining.get() {
+                tokio::time::timeout_at(deadline.into(), &mut work)
+                    .await
+                    .unwrap_or(true)
+            } else if run_once {
+                // Observe a ready result before dropping the future.
+                work.as_mut().now_or_never().unwrap_or(true)
+            } else {
+                true
+            };
+            (Some(signal), succeeded, Some(deadline))
+        },
+        succeeded = &mut work => (None, succeeded, None),
+    }
+}
+
 /// Register the signal handlers (`shutdown`, called inside the runtime),
 /// open the database, verify the schema (D-2) and run the loops until they
 /// end (`--run-once`) or a signal arrives. A signal during the startup
@@ -367,33 +397,28 @@ where
         clock: SystemClock,
         stale_warning_seconds: settings.condition_data_stale_warning_seconds.clone(),
     };
-    let ended = runtime.block_on(async {
-        let work = async {
-            if loops.run_once {
-                let succeeded = scheduler::run_once(&mut agent, &loops).await;
-                if !succeeded {
-                    print_stderr("CommandError: One or more enabled agent loops failed.");
-                }
-                succeeded
-            } else {
-                scheduler::run_forever(&mut agent, &loops).await;
-                true
+    let work = async {
+        if loops.run_once {
+            if stopping.get() {
+                return true;
             }
-        };
-        tokio::pin!(work);
-        tokio::select! {
-            biased;
-            signal = &mut shutdown => {
-                let deadline = Instant::now() + SHUTDOWN_GRACE;
-                stopping.set(true);
-                if draining.get() {
-                    let _ = tokio::time::timeout_at(deadline.into(), &mut work).await;
-                }
-                (Some(signal), true, Some(deadline))
-            },
-            succeeded = &mut work => (None, succeeded, None),
+            let succeeded = scheduler::run_once(&mut agent, &loops).await;
+            if !succeeded {
+                print_stderr("CommandError: One or more enabled agent loops failed.");
+            }
+            succeeded
+        } else {
+            scheduler::run_forever(&mut agent, &loops).await;
+            true
         }
-    });
+    };
+    let ended = runtime.block_on(run_until_shutdown(
+        work,
+        shutdown,
+        loops.run_once,
+        &stopping,
+        &draining,
+    ));
     // The main task is gone: wait for the statement the DB thread runs.
     let closed = store.close();
     let code = settle_store_close(ended.1, closed, database_close_error);
@@ -505,5 +530,58 @@ mod tests {
             assert_eq!(code, ExitCode::FAILURE);
             assert!(reported.get(), "missing database close diagnostic");
         }
+    }
+
+    #[tokio::test]
+    async fn signal_preserves_ready_failure_and_cancels_pending_work() {
+        use std::future::{pending, ready};
+
+        let stopping = Cell::new(false);
+        let draining = Cell::new(false);
+        for (work, expected) in [(Some(false), false), (None, true)] {
+            stopping.set(false);
+            let work = async {
+                assert!(stopping.get());
+                match work {
+                    Some(result) => result,
+                    None => pending().await,
+                }
+            };
+            let (signal, succeeded, deadline) =
+                run_until_shutdown(work, ready(Shutdown::Terminate), true, &stopping, &draining)
+                    .await;
+            assert_eq!(signal, Some(Shutdown::Terminate));
+            assert_eq!(succeeded, expected);
+            assert!(deadline.is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn signal_preserves_failure_completed_during_drain() {
+        use std::future::poll_fn;
+        use std::task::Poll;
+
+        let stopping = Cell::new(false);
+        let draining = Cell::new(false);
+        let work = poll_fn(|cx| {
+            if stopping.get() {
+                Poll::Ready(false)
+            } else {
+                draining.set(true);
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+        });
+        let shutdown = poll_fn(|_| {
+            if draining.get() {
+                Poll::Ready(Shutdown::Interrupt)
+            } else {
+                Poll::Pending
+            }
+        });
+        let (signal, succeeded, _) =
+            run_until_shutdown(work, shutdown, true, &stopping, &draining).await;
+        assert_eq!(signal, Some(Shutdown::Interrupt));
+        assert!(!succeeded);
     }
 }

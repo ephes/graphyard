@@ -303,9 +303,10 @@ stderr carries
 the log records as bare messages (INFO and above from the agent's crates,
 warnings from libraries), `CommandError: ...` and the `Metric collection
 failed: ...` / `Condition eval failed: ...` lines. Exit codes: 0 for
-a successful `--run-once`, SIGINT and SIGTERM; 1 if an enabled one-shot loop
-reports failed work or a run error, or for a `CommandError`, an invalid environment value, a missing database or a failed
-schema check; 2 for a usage error. `--influx-write-file PATH` appends every
+a successful `--run-once` or signal cancellation of pending work. A one-shot
+failure that is ready when SIGINT or SIGTERM arrives or completes during the
+shutdown grace period still exits 1. Command, environment, database and schema
+failures also exit 1. Usage errors exit 2. `--influx-write-file PATH` appends every
 batch the agent would write with a `# write <utc> points=<n> bytes=<b>`
 header, its line protocol and a matching `# commit` trailer, then syncs and
 counts it as written; queries still go to InfluxDB.
