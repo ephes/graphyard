@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reserve Rust InfluxDB v3 SQL sample capacity from the bounded response array.
+
 - Validate Rust InfluxDB v3 SQL row metrics before converting row contents.
 
 - Preserve a Rust one-shot run failure observed when handling a shutdown signal.

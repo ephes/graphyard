@@ -118,6 +118,27 @@ fn sql_decoder_checks_metric_before_row_content() {
     }
 }
 
+#[test]
+fn sql_decoder_reserves_space_for_the_admitted_array() {
+    let count = 1025;
+    let valid = json!({"time": "2026-03-04T11:59:59Z", "value": 1, "metric": "cpu"});
+    let mut rows = vec![valid; count];
+    let samples = sql_samples(&json!(rows), "cpu").unwrap();
+    assert_eq!(samples.len(), count);
+    assert_eq!(samples.capacity(), count);
+
+    rows[count - 2] = json!({"time": "invalid time", "value": 1, "metric": "cpu"});
+    rows[count - 1] = json!({"time": "2026-03-04T11:59:59Z", "value": 1, "metric": "foreign"});
+    assert_eq!(
+        sql_samples(&json!(rows), "cpu").unwrap_err().to_string(),
+        "Invalid InfluxDB query timestamp"
+    );
+    assert_eq!(
+        sql_samples(&json!({}), "cpu").unwrap_err().to_string(),
+        "Invalid response from InfluxDB v3 query API"
+    );
+}
+
 /// Cases where Rust diverges on purpose (PLAN.md 2.4): the expected Rust
 /// error instead of the Python result.
 fn divergence(case: &Value) -> Option<(&'static str, &'static str)> {

@@ -1454,7 +1454,8 @@ transport later fails. A measurement starting with `#` logs the client's
   scheme-less `INFLUX_URL`), `UnicodeEncodeError` for a non-ASCII token,
   `LocalProtocolError` for a control character in it; invalid JSON, size
   and deadline). The httpx request log line is written once the response
-  headers arrive. Rust rejects non-array responses and non-object rows. For
+  headers arrive. Rust rejects non-array responses, reserves sample space for
+  the decoded array within the body cap, and rejects non-object rows. For
   each object it checks the requested metric against Python's string conversion
   of the metric column before decoding time, value or tags. Missing or
   conflicting metric evidence rejects the whole response. In scoped rows,

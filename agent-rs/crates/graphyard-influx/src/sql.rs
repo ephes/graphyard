@@ -100,7 +100,7 @@ pub fn sql_samples(rows: &Value, metric_name: &str) -> Result<Vec<MetricSample>,
             "Invalid response from InfluxDB v3 query API",
         ));
     };
-    let mut samples = Vec::new();
+    let mut samples = Vec::with_capacity(rows.len());
     for row in rows {
         let invalid_row = || QueryError::config("Invalid InfluxDB query row");
         let Value::Object(row) = row else {
