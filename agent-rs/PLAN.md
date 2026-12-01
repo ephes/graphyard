@@ -1460,8 +1460,9 @@ transport later fails. A measurement starting with `#` logs the client's
   and deadline). The httpx request log line is written once the response
   headers arrive. Rust rejects non-array responses, reserves sample space for
   the decoded array within the body cap, and rejects non-object rows. For
-  each object it checks the requested metric against Python's string conversion
-  of the metric column before decoding time, value or tags. Missing or
+  each object both agents check the requested metric against Python's string
+  conversion of the metric column before checking or decoding time, value or
+  tags. Missing or
   conflicting metric evidence rejects the whole response. In scoped rows,
   missing or malformed timestamps and unusable values still fail the response.
 - `auto`: v2 first; only a 404 falls back to v3; any other error propagates.

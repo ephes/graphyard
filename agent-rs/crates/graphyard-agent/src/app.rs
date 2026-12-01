@@ -320,7 +320,14 @@ async fn run_until_shutdown(
         signal = shutdown => {
             let deadline = Instant::now() + SHUTDOWN_GRACE;
             stopping.set(true);
-            let settled = || !(run_once && failed.get());
+            let settled = || {
+                let succeeded = !(run_once && failed.get());
+                if !succeeded {
+                    // The dropped work cannot report its failure itself.
+                    print_stderr("CommandError: One or more enabled agent loops failed.");
+                }
+                succeeded
+            };
             let succeeded = if draining.get() {
                 tokio::time::timeout_at(deadline.into(), &mut work)
                     .await

@@ -1712,6 +1712,16 @@ V3_ROW_CASES: list[dict[str, Any]] = [
         ],
     },
     {
+        "name": "metric_missing_before_bad_time",
+        "responses": [_json_ok('[{"time": "invalid time", "value": 1}]')],
+    },
+    {
+        "name": "metric_foreign_before_bad_value",
+        "responses": [
+            _json_ok('[{"time": "2026-10-21T11:00:00Z", "value": true, "metric": "foreign"}]')
+        ],
+    },
+    {
         "name": "tag_values_are_str",
         "responses": [
             _json_ok(

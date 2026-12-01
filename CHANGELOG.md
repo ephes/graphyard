@@ -8,9 +8,9 @@
 
 - Reserve Rust InfluxDB v3 SQL sample capacity from the bounded response array.
 
-- Validate Rust InfluxDB v3 SQL row metrics before converting row contents.
+- Validate InfluxDB v3 SQL row metrics before converting row contents, in the Python and Rust decoders alike, so a row outside the requested metric reports the selection mismatch.
 
-- Preserve a Rust one-shot run failure that finished before a shutdown signal, without polling cancelled work again.
+- Preserve a Rust one-shot run failure that finished before a shutdown signal, without polling cancelled work again, and print the usual `CommandError` line for it.
 
 - Report Rust SQLite shutdown errors alongside an already reported run failure.
 
