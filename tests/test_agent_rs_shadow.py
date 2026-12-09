@@ -9,9 +9,12 @@ the three on two databases built from the schema fixture, with a fake
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import json
 import os
+import signal
+import subprocess
 import sqlite3
 import stat
 import sys
@@ -19,7 +22,7 @@ import threading
 import time
 from contextlib import closing
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -1517,6 +1520,165 @@ def test_group_is_killed_before_the_leader_is_reaped(monkeypatch, module_name):
         module.retire_group(child)
     assert seen == [None]
     assert child.returncode == 0
+
+
+class _GroupLeader:
+    """A stand-in for a process-group leader that logs how it is waited for.
+
+    Like the kernel, it is reaped by ``wait`` or by a ``waitid`` without
+    ``WNOWAIT``; the fake ``killpg`` records whether the leader was still unreaped.
+    """
+
+    def __init__(self, events, *, polls=0, status=None, killed_by=None, gone=None):
+        self.pid = 4242
+        self.args = ["probe"]
+        self.returncode = None
+        self.events = events
+        self.polls = polls  # waitid calls before the leader has exited
+        self.status = status  # exit code; None stalls until the group kill
+        self.killed_by = killed_by
+        self.gone = gone  # error the group kill meets (group already ended)
+        self.reaped = False
+
+    def waitid(self, idtype, pid, options):
+        assert (idtype, pid) == (os.P_PID, self.pid)
+        assert options & os.WEXITED and options & os.WNOHANG
+        self.events.append("waitid")
+        assert not self.reaped, "waitid after the leader was reaped"
+        if self.status is None or self.polls > 0:
+            self.polls -= 1
+            return None
+        if not options & os.WNOWAIT:
+            self.events.append("reaped by waitid")
+            self.reaped = True
+        # os.waitid_result is missing where os.waitid is (Darwin before 3.13).
+        if self.killed_by is not None:
+            return SimpleNamespace(si_code=os.CLD_KILLED, si_status=self.killed_by)
+        return SimpleNamespace(si_code=os.CLD_EXITED, si_status=self.status)
+
+    def killpg(self, pgid, sig):
+        assert (pgid, sig) == (self.pid, signal.SIGKILL)
+        self.events.append("killpg (leader reaped)" if self.reaped else "killpg")
+        if self.gone is not None:
+            raise self.gone(errno.ESRCH, "gone")
+        if self.status is None:
+            self.status, self.killed_by = 0, signal.SIGKILL
+
+    def wait(self, timeout=None):
+        self.events.append(f"wait({'timeout' if timeout is not None else ''})")
+        if self.status is None:
+            assert timeout is not None, "a stalled leader waited for without timeout"
+            assert 0 < timeout <= 10
+            raise subprocess.TimeoutExpired(self.args, timeout)
+        self.reaped = True
+        self.returncode = -self.killed_by if self.killed_by else self.status
+        return self.returncode
+
+
+def _leader_paths(monkeypatch, module, leader, path):
+    """Route ``module`` to its Linux (``waitid``) or its fallback path."""
+    if path == "waitid":
+        monkeypatch.setattr(module.os, "waitid", leader.waitid, raising=False)
+    else:
+        monkeypatch.delattr(module.os, "waitid", raising=False)
+    monkeypatch.setattr(module.os, "killpg", leader.killpg)
+
+
+@pytest.mark.parametrize("module_name", ["compare", "recorder"])
+@pytest.mark.parametrize("killed", [False, True])
+def test_waitid_path_kills_the_group_before_it_reaps_the_leader(
+    monkeypatch, module_name, killed
+):
+    """Linux path on any host: reaping the leader early would free its PGID."""
+    module = compare if module_name == "compare" else recorder
+    events = []
+    leader = _GroupLeader(
+        events,
+        polls=2,
+        status=0 if killed else 3,
+        killed_by=signal.SIGTERM if killed else None,
+    )
+    _leader_paths(monkeypatch, module, leader, "waitid")
+
+    status = module.leader_exit_status(leader, time.monotonic() + 10)
+    assert status == (-signal.SIGTERM if killed else 3)
+    module.retire_group(leader)
+    assert events == ["waitid", "waitid", "waitid", "killpg", "wait()"]
+    assert leader.returncode == status
+
+
+@pytest.mark.parametrize("module_name", ["compare", "recorder"])
+@pytest.mark.parametrize("path", ["waitid", "fallback"])
+def test_a_stalled_leader_times_out_and_its_group_is_killed(
+    monkeypatch, module_name, path
+):
+    """Neither path may wait past the deadline or lose the timeout."""
+    module = compare if module_name == "compare" else recorder
+    events = []
+    leader = _GroupLeader(events)
+    _leader_paths(monkeypatch, module, leader, path)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        module.leader_exit_status(leader, time.monotonic() - 1)
+    module.retire_group(leader)
+    first = ["waitid"] if path == "waitid" else ["wait(timeout)"]
+    assert events == [*first, "killpg", "wait()"]
+    assert leader.returncode == -signal.SIGKILL
+
+
+@pytest.mark.parametrize("module_name", ["compare", "recorder"])
+def test_fallback_path_waits_with_the_remaining_budget(monkeypatch, module_name):
+    """Without ``waitid`` the leader is reaped first; the group kill still runs."""
+    module = compare if module_name == "compare" else recorder
+    events = []
+    leader = _GroupLeader(events, status=0)
+    budgets = []
+    real_wait = leader.wait
+
+    def wait(timeout=None):
+        budgets.append(timeout)
+        return real_wait(timeout)
+
+    leader.wait = wait
+    _leader_paths(monkeypatch, module, leader, "fallback")
+
+    assert module.leader_exit_status(leader, time.monotonic() + 5) == 0
+    module.retire_group(leader)
+    assert events == ["wait(timeout)", "killpg (leader reaped)", "wait()"]
+    assert 0 < budgets[0] <= 5 and budgets[1] is None
+
+
+@pytest.mark.parametrize("module_name", ["compare", "recorder"])
+@pytest.mark.parametrize("path", ["waitid", "fallback"])
+@pytest.mark.parametrize("gone", [ProcessLookupError, PermissionError])
+def test_an_already_ended_group_is_still_reaped(monkeypatch, module_name, path, gone):
+    """ESRCH, or Darwin's EPERM for a zombie-only group, is not an error."""
+    module = compare if module_name == "compare" else recorder
+    events = []
+    leader = _GroupLeader(events, status=0, gone=gone)
+    _leader_paths(monkeypatch, module, leader, path)
+
+    assert module.leader_exit_status(leader, time.monotonic() + 10) == 0
+    module.retire_group(leader)
+    assert events[-1] == "wait()"
+    assert leader.reaped and leader.returncode == 0
+
+
+@pytest.mark.parametrize("module_name", ["compare", "recorder"])
+def test_fallback_timeout_with_a_real_stalled_group(monkeypatch, module_name):
+    """The fallback against a real process group: timeout, then the group kill."""
+    module = compare if module_name == "compare" else recorder
+    monkeypatch.delattr(module.os, "waitid", raising=False)
+    with subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdout=subprocess.DEVNULL,
+        start_new_session=True,
+    ) as child:
+        with pytest.raises(subprocess.TimeoutExpired):
+            module.leader_exit_status(child, time.monotonic() + 0.05)
+        assert child.poll() is None
+        module.retire_group(child)
+    assert child.returncode == -signal.SIGKILL
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Tests: the Docker cleanup test of `agent-rs/scripts/local_release.py` checks
+  exit status and a missing `docker` under the production deadline and the
+  timeout separately, once the stand-in is stalling, so a loaded host no longer
+  turns `exited 7` into a timeout; each case asserts its branch, the single
+  diagnostic line and that the primary build error is kept. The shadow tools'
+  process-group retirement (`waitid` path and `wait` fallback, timeout, already
+  ended group) is now tested on every host instead of being skipped on macOS.
+
 - Update the server lockfile from Django 6.0.8 to the Django 6.0.11 security release.
 
 - Drop the `ijson` dependency. Inventory ingest and spec imports decode with the

@@ -14,9 +14,11 @@ import importlib.util
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tarfile
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -569,6 +571,12 @@ def test_docker_cleanup_preserves_the_job_error(
     capsys: pytest.CaptureFixture[str],
     failure: str,
 ) -> None:
+    """Each cleanup failure reaches its own branch and never hides the build error.
+
+    Only the stall case shortens the deadline: exit status and a missing program
+    are checked under the production deadline, so a slow host cannot turn them
+    into a timeout. The stand-in program is real; only Popen is observed.
+    """
     container = "a" * 64
 
     def run(argv: Sequence[str], **kwargs: Any) -> str:
@@ -577,27 +585,61 @@ def test_docker_cleanup_preserves_the_job_error(
         assert list(argv) == ["docker", "start", "-a", container]
         raise release.ReleaseError("primary build failure")
 
+    children: list[subprocess.Popen[bytes]] = []
+    started: list[list[str]] = []
+    real_popen = subprocess.Popen
+
+    def observed_popen(argv: Sequence[str], **kwargs: Any) -> Any:
+        started.append(list(argv))
+        child = real_popen(argv, **kwargs)
+        children.append(child)
+        if failure == "stall":
+            # The short deadline starts only once the stand-in is stalling, so a
+            # slow start cannot be mistaken for the stall.
+            for _ in range(3000):
+                if stalling.exists() or child.poll() is not None:
+                    break
+                time.sleep(0.01)
+            assert stalling.exists(), "the stand-in never reached its stall"
+        return child
+
     monkeypatch.setattr(release, "run", run)
-    monkeypatch.setattr(release, "DOCKER_CLEANUP_TIMEOUT", 0.1, raising=False)
+    monkeypatch.setattr(release.subprocess, "Popen", observed_popen)
     monkeypatch.setenv("PATH", str(tmp_path))
+    ran = tmp_path / "ran"
+    stalling = tmp_path / "stalling"
+    if failure == "stall":
+        monkeypatch.setattr(release, "DOCKER_CLEANUP_TIMEOUT", 0.1)
+        # Far beyond the shortened deadline: only the kill can end it.
+        tail = f": > {stalling}; exec /bin/sleep 30"
+    else:
+        noise = "noise" * 20000
+        tail = f"echo {noise} >&2; echo {noise}; exit 7"
     if failure != "missing":
         executable = tmp_path / "docker"
-        body = "exec /bin/sleep 1" if failure == "stall" else "echo noise >&2; exit 7"
-        executable.write_text(f"#!/bin/sh\n{body}\n")
+        executable.write_text(f'#!/bin/sh\necho "$@" > {ran}\n{tail}\n')
         executable.chmod(0o755)
 
-    with pytest.raises(release.ReleaseError, match="primary build failure"):
+    with pytest.raises(release.ReleaseError, match="^primary build failure$"):
         release.Docker().job("image", "example", "script", {}, tmp_path, "linux/amd64")
 
-    diagnostics = capsys.readouterr().err
-    assert "docker kill" not in diagnostics
-    assert f"release cleanup failed: docker rm -f {container}" in diagnostics
-    assert {
+    removal = ["docker", "rm", "-f", container]
+    assert started == [removal]
+    detail = {
         "stall": "did not finish within 0.1 s",
-        "missing": "could not start",
+        "missing": f"could not start: {os.strerror(errno.ENOENT)}",
         "nonzero": "exited 7",
-    }[failure] in diagnostics
-    assert "noise" not in diagnostics
+    }[failure]
+    # One bounded line: neither the stand-in's output nor a kill attempt.
+    assert capsys.readouterr().err == (
+        f"release cleanup failed: {' '.join(removal)}: {detail}\n"
+    )
+    if failure == "missing":
+        assert children == [] and not ran.exists()
+    else:
+        assert ran.read_text() == f"rm -f {container}\n"
+        (child,) = children
+        assert child.returncode == (-signal.SIGKILL if failure == "stall" else 7)
 
 
 @pytest.mark.parametrize("flood", [False, True])

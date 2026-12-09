@@ -462,7 +462,12 @@ group retirement applies to `shadow_compare`'s production CSV helper. Where
 `os.waitid` exists (e.g. Linux) the leader's exit status is read without reaping it,
 so the group kill runs while its process-group ID is still reserved; an EPERM
 from a zombie-only group (Darwin) counts as already gone and never hides the
-original deadline/limit error. Wrongly shaped record lines (non-object `dbs`,
+original deadline/limit error. Tests drive both paths of both tools with a
+stand-in group leader on any host (macOS included): the group kill before the
+leader is reaped on the `waitid` path, the deadline on the `wait` fallback, and
+an already ended group. The real-kernel ordering test
+(`tests/test_agent_rs_shadow.py -k group_is_killed_before`) runs only where
+`os.waitid` exists. Wrongly shaped record lines (non-object `dbs`,
 `units`, samples, tables or rows, non-list `_deleted`) fail with a location-only
 `invalid record shape` error.
 
