@@ -20,6 +20,9 @@
   before 3.32 (999 bind parameters); without `--prune` it still reads only the
   rows it applies.
 
+- InfluxDB SQL responses nested too deeply for `json.loads` now fail as
+  `InfluxDB SQL query failed: invalid JSON` instead of a `RecursionError`.
+
 - Rust agent (`agent-rs/`): version 0.4.5, released as `agent-rs-v0.4.5`
   (built and published locally by `agent-rs/scripts/local_release.py`). It
   carries the Rust agent fixes merged since `agent-rs-v0.4.4` (entries below):

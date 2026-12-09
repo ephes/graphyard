@@ -942,7 +942,7 @@ async def _read_v3_sql_rows(payload: dict[str, str], headers: dict[str, str]) ->
                         body.extend(chunk)
                     try:
                         rows = json.loads(body)
-                    except ValueError as err:
+                    except (ValueError, RecursionError) as err:
                         raise InfluxConfigurationError(
                             "InfluxDB SQL query failed: invalid JSON"
                         ) from err

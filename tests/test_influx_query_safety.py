@@ -223,6 +223,28 @@ def test_sql_failures_close_response(monkeypatch, status, body, message):
     assert stream.closed
 
 
+def test_sql_excessive_json_nesting_fails_the_whole_response(monkeypatch):
+    # Whether deep nesting exhausts the decoder's recursion budget depends on
+    # the Python version, so the decoder raises it here directly.
+    row = b'{"time":"2026-10-13T11:59:59Z","metric":"host.disk_usage","value":20}'
+    body = b"[" + row + b",[[[0]]]]"
+    loads = json.loads
+
+    def too_deep(data, *args, **kwargs):
+        if data == body:
+            raise RecursionError("maximum recursion depth exceeded")
+        return loads(data, *args, **kwargs)
+
+    monkeypatch.setattr(influx.json, "loads", too_deep)
+    stream = install_stream(monkeypatch, SQLStream([body]))
+    with pytest.raises(
+        influx.InfluxConfigurationError,
+        match="^InfluxDB SQL query failed: invalid JSON$",
+    ):
+        query_sql()
+    assert stream.closed
+
+
 def test_sql_exact_byte_limit_and_split_json_keep_series(monkeypatch, settings):
     settings.INFLUX_TOKEN = "test-secret"
     settings.INFLUX_URL = "http://influx.local"
