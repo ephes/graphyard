@@ -1201,9 +1201,10 @@ File-backed databases log it at warning level.
 After `uv sync --frozen`, check the server environment with
 `uv run --frozen python -m django --version`. The current lock installs Django 6.0.11.
 
-The uv-managed development toolchain locks filelock 4.2.1 and virtualenv
-21.14.10 to address their known advisories in developer tooling. Virtualenv also
-requires upgrading the shared runtime dependency `packaging` from 26.0 to 26.3;
+The uv-managed development toolchain locks filelock 4.3.3 and virtualenv
+21.16.0 to address their known advisories in developer tooling (both reach the
+lock only through pre-commit in the `dev` group). Virtualenv also requires the
+shared runtime dependency `packaging` 26.3 or later;
 the inventory release version-parsing tests cover that usage. Runtime or Rust
 exploitation has not been demonstrated. Run `uv sync --frozen` to install the
 repaired graph. To rebuild the separately resolved Ruff hook environment with

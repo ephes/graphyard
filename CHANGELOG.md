@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Security updates of the locked dependencies. Rust agent (`agent-rs/Cargo.lock`):
+  `serde_json` 1.0.154 to 1.0.157 (RUSTSEC-2026-0649, -0650 and -0659) and
+  `rustix` 1.1.5 to 1.1.6 (RUSTSEC-2026-0486); no other lock entry changes.
+  Development tools (`uv.lock`, only through pre-commit in the `dev` group):
+  `filelock` 4.2.1 to 4.3.3 (GHSA-22wc-j8c9-7gxg and the other advisories
+  fixed in 4.3.0) and `virtualenv` 21.14.10 to 21.16.0 (GHSA-cx6f-vjhg-g3cc).
+  The server runtime does not change. A new test shows that `json_loads` and
+  `json_loads_bounded` reject documents nested 200,000 levels deep with an
+  error on a 2 MiB thread stack; the 128-level limit already held. The
+  deployed agents keep `serde_json` 1.0.154 until the owner releases the next
+  `agent-rs-v…` (after `agent-rs-v0.4.5`) and the ops-control pin
+  `graphyard_agent_rust_version` is rolled out per host.
+
 - Tests: the Docker cleanup test of `agent-rs/scripts/local_release.py` checks
   exit status and a missing `docker` under the production deadline and the
   timeout separately, once the stand-in is stalling, so a loaded host no longer
