@@ -1198,6 +1198,9 @@ File-backed databases log it at warning level.
 
 ## Validation Commands
 
+After `uv sync --frozen`, check the server environment with
+`uv run --frozen python -m django --version`. The current lock installs Django 6.0.11.
+
 The uv-managed development toolchain locks filelock 4.2.1 and virtualenv
 21.14.10 to address their known advisories in developer tooling. Virtualenv also
 requires upgrading the shared runtime dependency `packaging` from 26.0 to 26.3;

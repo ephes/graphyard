@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update the server lockfile from Django 6.0.8 to the Django 6.0.11 security release.
+
 - Drop the `ijson` dependency. Inventory ingest and spec imports decode with the
   standard library `json` module; the 2 MiB byte caps, the 16-level report and
   64-edge spec nesting limits, the 1,000-definition spec limit (now checked on
