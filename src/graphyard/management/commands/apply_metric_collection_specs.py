@@ -20,6 +20,8 @@ MAX_SPEC_FILE_BYTES = 2 * 1024 * 1024
 MAX_SPEC_FILE_DEPTH = 64
 # Keeps the name lookup below SQLite's bound-parameter limit.
 MAX_SPEC_FILE_SPECS = 1_000
+# Below the 999 bind parameters of SQLite before 3.32.
+SPEC_NAME_LOOKUP_BATCH = 500
 DEFINITION_FIELDS = ("enabled", "spec_type", "interval_seconds", "config")
 APPLY_CONFLICT = "Spec application conflicted; retry the command"
 
@@ -283,12 +285,23 @@ class Command(BaseCommand):
 
         try:
             with transaction.atomic(using=database):
-                # All rows, not ``name__in``: up to MAX_SPEC_FILE_SPECS names would
-                # exceed SQLite's 999 bind parameters before 3.32.
-                candidates = spec_rows.all()
                 # Capture definitions once. Prune only rows present in this snapshot;
                 # concurrent inserts are left for the next explicit reconciliation.
-                existing = {spec.name: spec for spec in candidates}
+                if prune:
+                    existing = {spec.name: spec for spec in spec_rows.all()}
+                else:
+                    # Look names up in batches: up to MAX_SPEC_FILE_SPECS names in one
+                    # ``name__in`` would exceed SQLite's 999 bind parameters before
+                    # 3.32, and reading every row would load definitions this run
+                    # does not touch.
+                    existing = {}
+                    names = sorted(desired_names)
+                    for start in range(0, len(names), SPEC_NAME_LOOKUP_BATCH):
+                        batch = names[start : start + SPEC_NAME_LOOKUP_BATCH]
+                        existing.update(
+                            (spec.name, spec)
+                            for spec in spec_rows.filter(name__in=batch)
+                        )
                 for index, desired in enumerate(specs):
                     spec = existing.get(desired["name"])
                     was_created = spec is None

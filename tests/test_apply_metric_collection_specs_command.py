@@ -578,3 +578,45 @@ def test_apply_metric_collection_specs_accepts_the_limit_under_a_999_bind_limit(
         raw.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, previous)
     assert MetricCollectionSpec.objects.count() == command.MAX_SPEC_FILE_SPECS
     assert f"unchanged={command.MAX_SPEC_FILE_SPECS}" in stdout.getvalue()
+
+
+@pytest.mark.django_db
+def test_apply_metric_collection_specs_without_prune_leaves_other_rows_unread(
+    tmp_path, monkeypatch
+):
+    MetricCollectionSpec.objects.create(
+        name="Unrelated Spec",
+        spec_type=MetricCollectionSpecType.HTTP_PAGE_PROBE,
+        config={},
+    )
+    loaded: list[str] = []
+    original_from_db = MetricCollectionSpec.from_db.__func__
+
+    def recording_from_db(cls, db, field_names, values):
+        instance = original_from_db(cls, db, field_names, values)
+        loaded.append(instance.name)
+        return instance
+
+    monkeypatch.setattr(MetricCollectionSpec, "from_db", classmethod(recording_from_db))
+    spec_file = _write_specs_file(
+        tmp_path,
+        [
+            {
+                "name": "Requested Probe",
+                "enabled": True,
+                "spec_type": MetricCollectionSpecType.HTTP_PAGE_PROBE,
+                "interval_seconds": 300,
+                "config": {
+                    "url": "https://example.org/",
+                    "subject_id": "requested",
+                    "collector_host": "macmini",
+                },
+            }
+        ],
+    )
+    stdout = io.StringIO()
+    call_command("apply_metric_collection_specs", "--file", spec_file, stdout=stdout)
+
+    assert "created=1" in stdout.getvalue()
+    assert "Unrelated Spec" not in loaded
+    assert MetricCollectionSpec.objects.filter(name="Unrelated Spec").exists()
