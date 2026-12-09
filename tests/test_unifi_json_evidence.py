@@ -1,5 +1,6 @@
 """UniFi evidence must be unambiguous before either sink is called."""
 
+import json
 import sys
 import tracemalloc
 from unittest.mock import Mock
@@ -370,3 +371,65 @@ def test_within_limit_syntax_error_keeps_the_decoder_message():
     with pytest.raises(unifi_json.json.JSONDecodeError) as excinfo:
         unifi_json.decode_unifi_json(b'{"meta":{"rc":"ok",}}')
     assert "property name" in str(excinfo.value)
+
+
+BIG = b"9" * 5000
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (
+            b'{"x":['
+            + b",".join([b"[" + b",".join([b"1"] * 4000) + b"]"] * 300)
+            + b'],"n":'
+            + BIG
+            + b"}",
+            ValueError,
+        ),
+        (b"[" * 40 + BIG + b"]" * 40, ValueError),
+        (
+            b"[" + b",".join([b"0"] * (MAX_ARRAY_ITEMS + 1)) + b"," + BIG + b"]",
+            ValueError,
+        ),
+        (b"[" * 40 + BIG + b"]" * 39, json.JSONDecodeError),
+    ],
+    ids=["work", "depth", "array", "depth-invalid"],
+)
+def test_digit_limit_over_structural_limits_is_not_decoded(monkeypatch, body, error):
+    from graphyard import unifi_json
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("over-limit evidence must not be decoded")
+
+    monkeypatch.setattr(sys, "get_int_max_str_digits", lambda: 4300)
+    monkeypatch.setattr(unifi_json.json, "loads", unexpected)
+    with pytest.raises(error) as excinfo:
+        unifi_json.decode_unifi_json(body)
+    assert not isinstance(excinfo.value, unifi_json.UnifiEvidenceError)
+    if error is ValueError:
+        assert "integer string conversion" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("constant", [b"NaN", b"-Infinity"])
+def test_digit_limit_decoding_stops_at_non_standard_constants(monkeypatch, constant):
+    # The scan stops at the constant within the limits; decoding must stop
+    # there too instead of building the over-limit rest of the body.
+    from graphyard import unifi_json
+
+    monkeypatch.setattr(sys, "get_int_max_str_digits", lambda: 4300)
+    body = (
+        b"["
+        + constant
+        + b","
+        + b",".join([b"0"] * (MAX_ARRAY_ITEMS + 1))
+        + b","
+        + b"[" * 100_000
+        + b"0"
+        + b"]" * 100_000
+        + b","
+        + BIG
+        + b"]"
+    )
+    with pytest.raises(json.JSONDecodeError):
+        unifi_json.decode_unifi_json(body)

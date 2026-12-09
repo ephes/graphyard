@@ -1374,7 +1374,11 @@ or `UnicodeDecodeError`), even though Python's `json.loads` accepts them.
 
 The Python digit pre-scan counts digits as it advances through each numeric
 candidate without copying it. Decimal and exponent forms are exempt from the
-integer digit limit, and quoted text is skipped. After the digit check, an
+integer digit limit, and quoted text is skipped. A body with an oversized
+integer is still scanned for the limits below before anything is decoded: over a
+limit it is reported as that `ValueError` (or as a `JSONDecodeError` if its
+syntax is invalid) without being built, and only a body within the limits is
+passed to `json.loads` for its exact error. After the digit check, an
 iterative scan checks the whole body's syntax and measures nodes, depth and
 array items without building Python objects. A valid body over a limit is
 refused there; an invalid one is a `JSONDecodeError` ahead of any refusal

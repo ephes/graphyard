@@ -11,7 +11,8 @@
   JSON. Python UniFi evidence admission now checks the same node, depth, array,
   duplicate-member and tag limits; an iterative scan checks syntax and the
   node, depth and array limits before `json.loads`, so over-limit controller
-  responses are refused without being decoded. Inventory reports with `NaN` or
+  responses are refused without being decoded, also when they hold an
+  integer over Python's digit limit. Inventory reports with `NaN` or
   `Infinity` are refused while decoding (HTTP 400), before the credential host
   check, as before.
   `apply_metric_collection_specs` looks desired names up in batches of 500

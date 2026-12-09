@@ -63,18 +63,6 @@ def int_digit_limit_exceeded(text):
     return False
 
 
-def _decoder_error(text):
-    """Preserve decoder error order when the digit pre-scan finds an oversized integer.
-
-    Deep nesting can exhaust Python's recursion before the syntax error is
-    found; it is unparseable like serde_json's own nesting limit in Rust.
-    """
-    try:
-        json.loads(text)
-    except RecursionError:
-        raise json.JSONDecodeError("Nesting too deep", text, 0) from None
-
-
 def _scan(text):
     """Iterative RFC 8259 syntax check that also measures the admission limits.
 
@@ -204,7 +192,11 @@ def decode_unifi_json(body):
     text = body.decode("utf-8-sig")
     # Keep syntax and digit errors ahead of admission refusals, as in Rust.
     if int_digit_limit_exceeded(text):
-        _decoder_error(text)
+        # Decode only what the scan has bounded: invalid JSON over a limit
+        # raises there, valid JSON over a limit gets the digit error directly.
+        # NaN/Infinity end the scan, so decoding must stop at them too.
+        if not _scan(text):
+            json.loads(text, parse_constant=_refuse_constant)
         raise ValueError("Exceeds the limit for integer string conversion")
     # Refuse valid documents over the limits before json.loads builds them;
     # invalid ones fall through so the decoder reports the syntax error.
