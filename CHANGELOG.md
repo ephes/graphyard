@@ -9,8 +9,11 @@
   while the streaming element/node budgets are removed.
   Inventory reports in UTF-16/32 or with a UTF-8 BOM are decoded like any other
   JSON. Python UniFi evidence admission now checks the same node, depth, array,
-  duplicate-member and tag limits on the decoded document; documents too deep
-  for `json.loads` get an iterative syntax check before the depth refusal.
+  duplicate-member and tag limits; an iterative scan checks syntax and the
+  node, depth and array limits before `json.loads`, so over-limit controller
+  responses are refused without being decoded. Inventory reports with `NaN` or
+  `Infinity` are refused while decoding (HTTP 400), before the credential host
+  check, as before.
   `apply_metric_collection_specs` looks desired names up in batches of 500
   instead of one query, so the full 1,000 definitions also apply on SQLite
   before 3.32 (999 bind parameters); without `--prune` it still reads only the

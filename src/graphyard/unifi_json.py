@@ -73,10 +73,21 @@ def _decoder_error(text):
         raise json.JSONDecodeError("Nesting too deep", text, 0) from None
 
 
-def _is_json_without_recursion(text):
-    """Iterative RFC 8259 syntax check for documents too deep for json.loads."""
+def _scan(text):
+    """Iterative RFC 8259 syntax check that also measures the admission limits.
+
+    Nothing is decoded into Python objects, so a document over the node, depth
+    or array limits is refused without materializing it, and documents too
+    deep for ``json.loads`` are checked without recursion. Returns ``None`` for
+    invalid JSON, otherwise the first admission refusal or ``""``. Counting
+    matches ``_admit``: every value and every member name is a node, and the
+    root container is level one.
+    """
     stack = []
+    items = []
     state = "value"
+    nodes = 0
+    refusal = ""
     pos = _WHITESPACE.match(text).end()
     while pos < len(text):
         char = text[pos]
@@ -85,7 +96,7 @@ def _is_json_without_recursion(text):
             try:
                 pos = json.decoder.scanstring(text, pos + 1)[1]
             except json.JSONDecodeError:
-                return False
+                return None
             string = True
         elif char in "[]{}:,":
             pos += 1
@@ -93,16 +104,24 @@ def _is_json_without_recursion(text):
             pos = match.end()
             scalar = True
         else:
-            return False
+            return None
+        starts_value = (string or scalar or char in "[{") and state in (
+            "value",
+            "value_or_close",
+        )
         if string and state in ("key", "key_or_close"):
             state = "colon"
+            nodes += 1
         elif (string or scalar) and state in ("value", "value_or_close"):
             state = "after"
         elif string or scalar:
-            return False
+            return None
         elif char in "[{" and state in ("value", "value_or_close"):
             stack.append(char)
+            items.append(0)
             state = "value_or_close" if char == "[" else "key_or_close"
+            if len(stack) > MAX_DEPTH and not refusal:
+                refusal = "UniFi JSON depth limit"
         elif (
             char in "]}"
             and stack
@@ -110,15 +129,27 @@ def _is_json_without_recursion(text):
             and state in ("after", "value_or_close" if char == "]" else "key_or_close")
         ):
             stack.pop()
+            items.pop()
             state = "after"
         elif char == "," and state == "after" and stack:
             state = "value" if stack[-1] == "[" else "key"
         elif char == ":" and state == "colon":
             state = "value"
         else:
-            return False
+            return None
+        if starts_value:
+            nodes += 1
+            parent = len(stack) - (2 if char in "[{" else 1)
+            if parent >= 0 and stack[parent] == "[":
+                items[parent] += 1
+                if items[parent] > MAX_ARRAY_ITEMS and not refusal:
+                    refusal = "UniFi array limit"
+        if nodes > MAX_NODES and not refusal:
+            refusal = "UniFi JSON work limit"
         pos = _WHITESPACE.match(text, pos).end()
-    return state == "after" and not stack
+    if state != "after" or stack:
+        return None
+    return refusal
 
 
 def _refuse_constant(name):
@@ -160,6 +191,11 @@ def decode_unifi_json(body):
     if int_digit_limit_exceeded(text):
         _decoder_error(text)
         raise ValueError("Exceeds the limit for integer string conversion")
+    # Refuse valid documents over the limits before json.loads builds them;
+    # invalid ones fall through so the decoder reports the syntax error.
+    refusal = _scan(text)
+    if refusal:
+        raise UnifiEvidenceError(refusal)
     duplicate = False
 
     def members(pairs):
@@ -176,7 +212,7 @@ def decode_unifi_json(body):
     except RecursionError:
         # Valid JSON this deep is far beyond MAX_DEPTH: refused, as before
         # and in Rust; a syntax error anywhere keeps it unparseable.
-        if _is_json_without_recursion(text):
+        if refusal is not None:
             raise UnifiEvidenceError("UniFi JSON depth limit") from None
         raise json.JSONDecodeError("Nesting too deep", text, 0) from None
     if duplicate:

@@ -311,3 +311,36 @@ def test_too_deep_fallback_has_bounded_temporary_allocation():
         tracemalloc.stop()
     # Body text plus one decoded string copy; no per-character parser state.
     assert peak < 8 * 1024 * 1024
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            b'{"x":['
+            + b",".join([b"[" + b",".join([b"1"] * 4000) + b"]"] * 300)
+            + b"]}",
+            "UniFi JSON work limit",
+        ),
+        (b"[" * 40 + b"]" * 40, "UniFi JSON depth limit"),
+        (b"[" + b",".join([b"0"] * (MAX_ARRAY_ITEMS + 1)) + b"]", "UniFi array limit"),
+    ],
+)
+def test_structural_limits_refused_before_decoding(monkeypatch, body, message):
+    from graphyard import unifi_json
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("over-limit evidence must not be decoded")
+
+    monkeypatch.setattr(unifi_json.json, "loads", unexpected)
+    with pytest.raises(unifi_json.UnifiEvidenceError, match=message):
+        unifi_json.decode_unifi_json(body)
+
+
+def test_over_limit_syntax_error_stays_a_decoder_error():
+    from graphyard import unifi_json
+
+    body = b"[" + b",".join([b"0"] * (MAX_ARRAY_ITEMS + 1)) + b",]"
+    with pytest.raises(ValueError) as excinfo:
+        unifi_json.decode_unifi_json(body)
+    assert not isinstance(excinfo.value, unifi_json.UnifiEvidenceError)

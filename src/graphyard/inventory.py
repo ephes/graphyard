@@ -48,8 +48,15 @@ def _unique_object(pairs):
     return result
 
 
+def _refuse_constant(name):
+    # NaN/Infinity are malformed reports, refused before the credential checks.
+    raise ValueError(f"non-standard inventory constant {name}")
+
+
 def decode_report(body):
-    return json.loads(body, object_pairs_hook=_unique_object)
+    return json.loads(
+        body, object_pairs_hook=_unique_object, parse_constant=_refuse_constant
+    )
 
 
 def canonical(report):

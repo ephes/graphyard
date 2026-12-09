@@ -1786,6 +1786,23 @@ def test_duplicate_inventory_members_refused_before_writes(
     assert enrolled[1].enabled
 
 
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_nonfinite_inventory_constants_refused_before_host_check(
+    client, enrolled, constant
+):
+    data = report()
+    data["host"] = "synthetic-other-host"
+    raw = json.dumps(data)
+    raw = raw.replace(
+        '"version": "1.2.3"', '"version": "1.2.3", "size": %s' % constant, 1
+    )
+    assert constant in raw
+    response = send(client, enrolled, raw)
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid inventory report"}
+    assert not InventorySnapshot.objects.exists()
+
+
 def test_repeated_inventory_array_entries_remain_valid(client, enrolled):
     data = report()
     data["categories"]["packages"]["items"] *= 2
