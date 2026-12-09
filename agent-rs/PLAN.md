@@ -281,9 +281,9 @@ that differs is a bug.
   only the operational projection diverges for controls/overlong records.
 - **D-11 Stored JSON that CPython cannot load.** Rust parses `config` and
   `tags_filter` with `serde_json` (`arbitrary_precision`), which accepts every
-  RFC 8259 document `JSON_VALID` accepts, including numbers beyond `f64`
-  range: Django can store `10**400` (`json.dumps` writes the digits) and such
-  values flow through the Python conversions exactly (`float(int)` →
+  RFC 8259 document `JSON_VALID` accepts except the cases listed below,
+  including numbers beyond `f64` range: Django can store `10**400`
+  (`json.dumps` writes the digits) and such values flow through the Python conversions exactly (`float(int)` →
   `OverflowError` → config error message; `float(str(…))` → `inf` → "not a
   finite number"), pinned by `spec_config.json`/`normalize.json` cases.
   Documents on which the two parsers disagree, each marking only the
@@ -311,8 +311,10 @@ that differs is a bug.
     -0659 fixes) refuses them while it scans a document for `RawValue`,
     which `pycompat::json_loads` and `json_loads_bounded` need for Python's
     key order and number tokens, so Rust reports `unsupported nesting of
-    RawValue` where Python keeps the key. The same holds for HTTP bodies
-    (D-4: a JSON decode error, `critical`). No production config, condition
+    RawValue` where Python keeps the key. HTTP bodies follow suit (D-4): the
+    generic decoder reports a JSON decode error, while UniFi login and
+    device responses, decoded by `json_loads_bounded`, report `UniFi
+    evidence refused`; both are `critical`. No production config, condition
     or endpoint is known to use this `serde_json`-internal name;
     `pycompat/tests.rs` pins the error.
   - `pipeline_heartbeat.details` is never parsed by Rust: the heartbeat
