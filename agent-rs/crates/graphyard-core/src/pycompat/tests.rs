@@ -254,6 +254,42 @@ fn json_loads_accepts_and_rejects_like_serde_json() {
     assert_eq!(py_repr(&unicode), "{'k\u{e9}y': 'v\u{e4}l', 'n': 0}");
 }
 
+/// Hostile nesting far beyond the limit (UniFi, InfluxDB and HTTP probe
+/// answers) is an error, not a stack overflow, on a 2 MiB thread (the stack
+/// of tokio's worker threads), for the direct `serde_json` path, the walk of a
+/// document with escapes or a private token, and the bounded decoder.
+#[test]
+fn json_loads_rejects_hostile_nesting_without_overflow() {
+    const LEVELS: usize = 200_000;
+    let documents = [
+        format!("{}1{}", "[".repeat(LEVELS), "]".repeat(LEVELS)),
+        "[".repeat(LEVELS),
+        format!("{}1{}", r#"{"a":"#.repeat(LEVELS), "}".repeat(LEVELS)),
+        format!("{}\"\\u0041\"{}", "[".repeat(LEVELS), "]".repeat(LEVELS)),
+        format!(
+            "{}{{\"$serde_json::private::Number\": 1}}{}",
+            "[".repeat(LEVELS),
+            "]".repeat(LEVELS)
+        ),
+    ];
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || {
+            for text in &documents {
+                let head = &text[..24];
+                let error = json_loads(text).expect_err(head).to_string();
+                assert!(
+                    error.starts_with("recursion limit exceeded"),
+                    "{head}: {error}"
+                );
+                assert!(json_loads_bounded(text).is_err(), "{head}");
+            }
+        })
+        .expect("test thread starts")
+        .join()
+        .expect("deep documents are rejected without a stack overflow");
+}
+
 /// `int / 60` of CPython (values computed with Python 3.12).
 #[test]
 fn int_true_divide_rounds_like_python() {
