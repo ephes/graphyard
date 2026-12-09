@@ -306,6 +306,15 @@ that differs is a bug.
     error>`. Production configs have neither (depth ≤ 5, ASCII escapes only;
     re-checked by `shadow_prepare.py`, which scans the copied rows and lists
     any spec or condition that would hit one of these cases).
+  - an object key equal to `$serde_json::private::RawValue`, literally or
+    with `\u` escapes: `serde_json` 1.0.157 (RUSTSEC-2026-0649/-0650/
+    -0659 fixes) refuses them while it scans a document for `RawValue`,
+    which `pycompat::json_loads` and `json_loads_bounded` need for Python's
+    key order and number tokens, so Rust reports `unsupported nesting of
+    RawValue` where Python keeps the key. The same holds for HTTP bodies
+    (D-4: a JSON decode error, `critical`). No production config, condition
+    or endpoint is known to use this `serde_json`-internal name;
+    `pycompat/tests.rs` pins the error.
   - `pipeline_heartbeat.details` is never parsed by Rust: the heartbeat
     upsert overwrites it (5.4). Python's `update_or_create` loads it first,
     so a stored document `json.loads` cannot read for one of the reasons

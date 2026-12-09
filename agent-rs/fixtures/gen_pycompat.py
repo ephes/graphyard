@@ -191,7 +191,8 @@ VALUES = [
     '[{"$serde_json::private::Number": "1.5"}, 2]',
     '{"$serde_json::private::Number": "5", "b": 1}',
     '{"a": {"$serde_json::private::Number": "x"}}',
-    '{"$serde_json::private::RawValue": "5"}',
+    # A key equal to `$serde_json::private::RawValue` is refused by
+    # serde_json 1.0.157 (PLAN.md D-11); pycompat/tests.rs pins that error.
     # A repeated key keeps its first position and its last value.
     '{"a": 1, "b": 2, "a": 3}',
 ]

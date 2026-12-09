@@ -5,12 +5,15 @@
 //! `$serde_json::private::Number`. `serde_json::from_str::<Value>` therefore
 //! turns a real object whose first key is that token
 //! (`{"$serde_json::private::Number": "5"}`) into the number 5 and rejects
-//! such an object with more keys, where Python keeps a `dict`; the same holds
-//! for `$serde_json::private::RawValue` (feature `raw_value`).
+//! such an object with more keys, where Python keeps a `dict`.
 //! [`json_loads`] decodes a document that may hold such a key without
 //! `Value`'s deserializer: after a syntax check of the whole document, every
 //! object and array is walked through borrowed `RawValue` slices, so an
 //! object always stays an object and a number is decoded from its own token.
+//! A key equal to `$serde_json::private::RawValue` (feature `raw_value`,
+//! also when spelled with `\u` escapes) is refused by
+//! `serde_json` 1.0.157 while it scans a document, so both decoders report it
+//! as an error where Python keeps the key (PLAN.md D-11).
 
 use std::fmt;
 
@@ -34,8 +37,9 @@ const MAX_DEPTH: usize = 128;
 ///
 /// The accepted documents are those of `serde_json::from_str::<Value>`
 /// (RFC 8259; no `NaN`, lone surrogate escapes or nesting beyond 127
-/// levels; PLAN.md D-4, D-11), plus the objects that spell a private
-/// token, which `Value` misreads.
+/// levels; PLAN.md D-4, D-11), plus the objects that spell the `Number`
+/// token, which `Value` misreads; a key spelling the `RawValue` token is
+/// refused (module docs).
 ///
 /// # Errors
 /// The `serde_json` error of a rejected document. A document that may spell a

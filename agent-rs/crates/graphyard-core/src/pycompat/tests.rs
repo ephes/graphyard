@@ -254,6 +254,31 @@ fn json_loads_accepts_and_rejects_like_serde_json() {
     assert_eq!(py_repr(&unicode), "{'k\u{e9}y': 'v\u{e4}l', 'n': 0}");
 }
 
+/// `serde_json` 1.0.157 refuses an object key equal to the `RawValue`
+/// token, literally or with `\u` escapes, while it scans a document
+/// (PLAN.md D-11); Python keeps such a key. Both decoders report the refusal
+/// as an error; a longer key and the token as a string value still decode.
+#[test]
+fn json_loads_refuses_keys_that_spell_the_raw_value_token() {
+    for text in [
+        r#"{"$serde_json::private::RawValue": "5"}"#,
+        r#"{"\u0024serde_json::private::RawValue": "5"}"#,
+        r#"[{"a": {"$serde_json::private::RawValue": 1}}]"#,
+    ] {
+        for result in [json_loads(text), json_loads_bounded(text)] {
+            let error = result.expect_err(text).to_string();
+            assert!(
+                error.starts_with("unsupported nesting of RawValue"),
+                "{text}: {error}"
+            );
+        }
+    }
+    let text = r#"["$serde_json::private::RawValue", {"$serde_json::private::RawValueX": 1}]"#;
+    let repr = "['$serde_json::private::RawValue', {'$serde_json::private::RawValueX': 1}]";
+    assert_eq!(py_repr(&json_loads(text).unwrap()), repr);
+    assert_eq!(py_repr(&json_loads_bounded(text).unwrap()), repr);
+}
+
 /// Hostile nesting far beyond the limit (UniFi, InfluxDB and HTTP probe
 /// answers) is an error, not a stack overflow, on a 2 MiB thread (the stack
 /// of tokio's worker threads), for the direct `serde_json` path, the walk of a

@@ -10,7 +10,14 @@
   fixed in 4.3.0) and `virtualenv` 21.14.10 to 21.16.0 (GHSA-cx6f-vjhg-g3cc).
   The server runtime does not change. A new test shows that `json_loads` and
   `json_loads_bounded` reject documents nested 200,000 levels deep with an
-  error on a 2 MiB thread stack; the 128-level limit already held. The
+  error on a 2 MiB thread stack; the 128-level limit already held.
+  serde_json 1.0.157 refuses an object key equal to
+  `$serde_json::private::RawValue` (literally or with `\u` escapes) while it
+  scans a document, so the Rust agent's `json_loads` and `json_loads_bounded`
+  now report such a key as invalid JSON where Python keeps it; documented as
+  a parser difference in `agent-rs/PLAN.md` D-11 and pinned by a test (no
+  production config or endpoint is known to use this serde_json-internal
+  name). The
   deployed agents keep `serde_json` 1.0.154 until the owner releases the next
   `agent-rs-v…` (after `agent-rs-v0.4.5`) and the ops-control pin
   `graphyard_agent_rust_version` is rolled out per host.
