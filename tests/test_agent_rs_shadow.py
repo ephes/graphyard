@@ -1560,7 +1560,8 @@ class _GroupLeader:
         assert (pgid, sig) == (self.pid, signal.SIGKILL)
         self.events.append("killpg (leader reaped)" if self.reaped else "killpg")
         if self.gone is not None:
-            raise self.gone(errno.ESRCH, "gone")
+            code = errno.EPERM if self.gone is PermissionError else errno.ESRCH
+            raise self.gone(code, os.strerror(code))
         if self.status is None:
             self.status, self.killed_by = 0, signal.SIGKILL
 
@@ -1627,9 +1628,17 @@ def test_a_stalled_leader_times_out_and_its_group_is_killed(
 
 
 @pytest.mark.parametrize("module_name", ["compare", "recorder"])
-def test_fallback_path_waits_with_the_remaining_budget(monkeypatch, module_name):
-    """Without ``waitid`` the leader is reaped first; the group kill still runs."""
+@pytest.mark.parametrize("left", [5.0, -1.0])
+def test_fallback_path_waits_with_the_remaining_budget(monkeypatch, module_name, left):
+    """Without ``waitid`` the leader is reaped first; the group kill still runs.
+
+    The wait gets exactly the budget left (at least 1 ms once it is spent).
+    """
     module = compare if module_name == "compare" else recorder
+    now = 1000.0
+    monkeypatch.setattr(
+        module, "time", SimpleNamespace(monotonic=lambda: now, sleep=time.sleep)
+    )
     events = []
     leader = _GroupLeader(events, status=0)
     budgets = []
@@ -1642,10 +1651,10 @@ def test_fallback_path_waits_with_the_remaining_budget(monkeypatch, module_name)
     leader.wait = wait
     _leader_paths(monkeypatch, module, leader, "fallback")
 
-    assert module.leader_exit_status(leader, time.monotonic() + 5) == 0
+    assert module.leader_exit_status(leader, now + left) == 0
     module.retire_group(leader)
     assert events == ["wait(timeout)", "killpg (leader reaped)", "wait()"]
-    assert 0 < budgets[0] <= 5 and budgets[1] is None
+    assert budgets == [5.0 if left > 0 else 0.001, None]
 
 
 @pytest.mark.parametrize("module_name", ["compare", "recorder"])

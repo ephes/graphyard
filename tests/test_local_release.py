@@ -14,6 +14,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -568,7 +569,7 @@ def test_docker_cleanup_preserves_the_job_error(
     release: ModuleType,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    capfd: pytest.CaptureFixture[str],
     failure: str,
 ) -> None:
     """Each cleanup failure reaches its own branch and never hides the build error.
@@ -611,13 +612,15 @@ def test_docker_cleanup_preserves_the_job_error(
     if failure == "stall":
         monkeypatch.setattr(release, "DOCKER_CLEANUP_TIMEOUT", 0.1)
         # Far beyond the shortened deadline: only the kill can end it.
-        tail = f": > {stalling}; exec /bin/sleep 30"
+        tail = f": > {shlex.quote(str(stalling))}; exec /bin/sleep 30"
     else:
         noise = "noise" * 20000
         tail = f"echo {noise} >&2; echo {noise}; exit 7"
     if failure != "missing":
         executable = tmp_path / "docker"
-        executable.write_text(f'#!/bin/sh\necho "$@" > {ran}\n{tail}\n')
+        executable.write_text(
+            f'#!/bin/sh\necho "$@" > {shlex.quote(str(ran))}\n{tail}\n'
+        )
         executable.chmod(0o755)
 
     with pytest.raises(release.ReleaseError, match="^primary build failure$"):
@@ -630,9 +633,11 @@ def test_docker_cleanup_preserves_the_job_error(
         "missing": f"could not start: {os.strerror(errno.ENOENT)}",
         "nonzero": "exited 7",
     }[failure]
-    # One bounded line: neither the stand-in's output nor a kill attempt.
-    assert capsys.readouterr().err == (
-        f"release cleanup failed: {' '.join(removal)}: {detail}\n"
+    # One bounded line: neither the stand-in's output (captured at the file
+    # descriptors it would inherit) nor a kill attempt.
+    assert capfd.readouterr() == (
+        "",
+        f"release cleanup failed: {' '.join(removal)}: {detail}\n",
     )
     if failure == "missing":
         assert children == [] and not ran.exists()
