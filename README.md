@@ -1355,7 +1355,8 @@ escaped equivalent keys). Ambiguity and expansion refusals abort authentication,
 including auto mode, rather than accepting the legacy empty/non-JSON 2xx fallback.
 Before selection, both runtimes admit at most 1,000,000 nodes (containers, member
 names and values), 32 container levels and 4,096 items in **each** array (Python
-checks the decoded document; the byte budget below bounds decoding), including
+measures them with an iterative scan before decoding, so an over-limit body is
+refused without being built; the byte budget below bounds the scan), including
 ignored arrays, device lists and port tables. Exact limits are accepted. A large
 switch record with a full 48-port `port_table` is roughly 6,000-7,000 nodes, so
 sites with well over a hundred such devices fit. Response `name`, `mac`, `speed`
@@ -1373,12 +1374,16 @@ or `UnicodeDecodeError`), even though Python's `json.loads` accepts them.
 
 The Python digit pre-scan counts digits as it advances through each numeric
 candidate without copying it. Decimal and exponent forms are exempt from the
-integer digit limit, and quoted text is skipped. After the digit check, Python
-decodes the body with the standard library `json` module before admission, so a
-syntax error anywhere in the body is reported as `JSONDecodeError` ahead of any
-refusal; exponents beyond the float range decode to infinity as in `json.loads`.
-A document nested too deeply for `json.loads` gets an iterative syntax check
-instead: valid ones are refused (depth limit), invalid ones stay unparseable.
+integer digit limit, and quoted text is skipped. After the digit check, an
+iterative scan checks the whole body's syntax and measures nodes, depth and
+array items without building Python objects. A valid body over a limit is
+refused there; an invalid one is a `JSONDecodeError` ahead of any refusal
+(raised by the scan itself once a limit was crossed, so the oversized body is
+never decoded). Only bodies within the limits are decoded with the standard
+library `json` module, which reports the detailed syntax error of an invalid
+body; exponents beyond the float range decode to infinity as in `json.loads`.
+Duplicate members (including escaped equivalents) and the `name`, `mac`,
+`speed` and `rc` scalar checks need the decoded document and run after it.
 
 Both Python and Rust UniFi collectors apply `max_body_bytes` (default 10 MiB)
 to the sum of all login attempts, redirect bodies and device responses.

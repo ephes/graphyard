@@ -18,6 +18,8 @@ _SCALAR = re.compile(
     r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|true|false|null"
 )
 REFUSED = "UniFi evidence refused"
+_ARRAY = ord("[")
+_OBJECT = ord("{")
 
 
 class UnifiEvidenceError(ValueError):
@@ -79,24 +81,34 @@ def _scan(text):
     Nothing is decoded into Python objects, so a document over the node, depth
     or array limits is refused without materializing it, and documents too
     deep for ``json.loads`` are checked without recursion. Returns ``None`` for
-    invalid JSON, otherwise the first admission refusal or ``""``. Counting
-    matches ``_admit``: every value and every member name is a node, and the
-    root container is level one.
+    invalid JSON within the limits (``json.loads`` then reports the detailed
+    syntax error), otherwise the first admission refusal or ``""``. Invalid
+    JSON that has already crossed a limit raises ``JSONDecodeError`` here, so it
+    is never decoded either. Counting matches ``_admit``: every value and every
+    member name is a node, and the root container is level one.
     """
-    stack = []
+    # One byte per open container; array item counters only until a refusal.
+    stack = bytearray()
     items = []
     state = "value"
     nodes = 0
     refusal = ""
+
+    def invalid(pos):
+        if refusal:
+            raise json.JSONDecodeError("Invalid JSON", text, pos)
+        return None
+
     pos = _WHITESPACE.match(text).end()
     while pos < len(text):
         char = text[pos]
+        start = pos
         string = scalar = False
         if char == '"':
             try:
                 pos = json.decoder.scanstring(text, pos + 1)[1]
             except json.JSONDecodeError:
-                return None
+                return invalid(start)
             string = True
         elif char in "[]{}:,":
             pos += 1
@@ -104,51 +116,54 @@ def _scan(text):
             pos = match.end()
             scalar = True
         else:
-            return None
+            return invalid(start)
         starts_value = (string or scalar or char in "[{") and state in (
             "value",
             "value_or_close",
         )
+        if starts_value and not refusal:
+            nodes += 1
+            if stack and stack[-1] == _ARRAY:
+                items[-1] += 1
+                if items[-1] > MAX_ARRAY_ITEMS:
+                    refusal = "UniFi array limit"
         if string and state in ("key", "key_or_close"):
             state = "colon"
             nodes += 1
         elif (string or scalar) and state in ("value", "value_or_close"):
             state = "after"
         elif string or scalar:
-            return None
+            return invalid(start)
         elif char in "[{" and state in ("value", "value_or_close"):
-            stack.append(char)
-            items.append(0)
+            stack.append(_ARRAY if char == "[" else _OBJECT)
+            if not refusal:
+                items.append(0)
+                if len(stack) > MAX_DEPTH:
+                    refusal = "UniFi JSON depth limit"
             state = "value_or_close" if char == "[" else "key_or_close"
-            if len(stack) > MAX_DEPTH and not refusal:
-                refusal = "UniFi JSON depth limit"
         elif (
             char in "]}"
             and stack
-            and stack[-1] == ("[" if char == "]" else "{")
+            and stack[-1] == (_ARRAY if char == "]" else _OBJECT)
             and state in ("after", "value_or_close" if char == "]" else "key_or_close")
         ):
             stack.pop()
-            items.pop()
+            if items:
+                items.pop()
             state = "after"
         elif char == "," and state == "after" and stack:
-            state = "value" if stack[-1] == "[" else "key"
+            state = "value" if stack[-1] == _ARRAY else "key"
         elif char == ":" and state == "colon":
             state = "value"
         else:
-            return None
-        if starts_value:
-            nodes += 1
-            parent = len(stack) - (2 if char in "[{" else 1)
-            if parent >= 0 and stack[parent] == "[":
-                items[parent] += 1
-                if items[parent] > MAX_ARRAY_ITEMS and not refusal:
-                    refusal = "UniFi array limit"
+            return invalid(start)
         if nodes > MAX_NODES and not refusal:
             refusal = "UniFi JSON work limit"
+        if refusal and items:
+            items.clear()
         pos = _WHITESPACE.match(text, pos).end()
     if state != "after" or stack:
-        return None
+        return invalid(pos)
     return refusal
 
 
