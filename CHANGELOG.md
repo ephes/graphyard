@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Django and Rust condition commands and fleet heartbeat report how many
+  successful evaluations were published or superseded during the run.
+
 - `refresh_inventory_releases --plan` previews new, changed, reactivated
   and removed sources by ID and identifies cached evidence that will be reset.
 

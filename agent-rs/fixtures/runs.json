@@ -1215,7 +1215,9 @@
    },
    "result": {
     "total": 5,
-    "failed": 1
+    "failed": 1,
+    "published": 4,
+    "superseded": 0
    },
    "after": {
     "metric_collection_spec": [],
@@ -1372,7 +1374,7 @@
       "status": "warning",
       "last_success": "2026-10-20 07:00:00.250000",
       "last_error": "1 condition(s) failed",
-      "details": "{\"evaluated\": 5, \"failed\": 1}",
+      "details": "{\"evaluated\": 5, \"failed\": 1, \"published\": 4, \"superseded\": 0}",
       "updated_at": "2026-10-21 08:15:30.123456"
      }
     ]
@@ -1423,7 +1425,9 @@
    },
    "result": {
     "total": 1,
-    "failed": 0
+    "failed": 0,
+    "published": 1,
+    "superseded": 0
    },
    "after": {
     "metric_collection_spec": [],
@@ -1460,7 +1464,7 @@
       "status": "ok",
       "last_success": "2026-10-21 08:15:30.123456",
       "last_error": "",
-      "details": "{\"evaluated\": 1, \"failed\": 0}",
+      "details": "{\"evaluated\": 1, \"failed\": 0, \"published\": 1, \"superseded\": 0}",
       "updated_at": "2026-10-21 08:15:30.123456"
      }
     ]
@@ -1473,7 +1477,9 @@
    "scripts": {},
    "result": {
     "total": 0,
-    "failed": 0
+    "failed": 0,
+    "published": 0,
+    "superseded": 0
    },
    "after": {
     "metric_collection_spec": [],
@@ -1485,7 +1491,7 @@
       "status": "ok",
       "last_success": "2026-10-21 08:15:30.123456",
       "last_error": "",
-      "details": "{\"evaluated\": 0, \"failed\": 0}",
+      "details": "{\"evaluated\": 0, \"failed\": 0, \"published\": 0, \"superseded\": 0}",
       "updated_at": "2026-10-21 08:15:30.123456"
      }
     ]
@@ -1585,7 +1591,9 @@
    },
    "result": {
     "total": 2,
-    "failed": 0
+    "failed": 0,
+    "published": 1,
+    "superseded": 1
    },
    "after": {
     "metric_collection_spec": [],
@@ -1622,7 +1630,7 @@
       "status": "ok",
       "last_success": "2026-10-21 08:15:30.123456",
       "last_error": "",
-      "details": "{\"evaluated\": 2, \"failed\": 0}",
+      "details": "{\"evaluated\": 2, \"failed\": 0, \"published\": 1, \"superseded\": 1}",
       "updated_at": "2026-10-21 08:15:30.123456"
      }
     ]
@@ -1789,7 +1797,9 @@
    },
    "result": {
     "total": 1,
-    "failed": 0
+    "failed": 0,
+    "published": 1,
+    "superseded": 0
    },
    "after": {
     "metric_collection_spec": [],
@@ -2065,7 +2075,9 @@
    },
    "result": {
     "total": 1,
-    "failed": 1
+    "failed": 1,
+    "published": 0,
+    "superseded": 0
    },
    "after": {
     "metric_collection_spec": [],
@@ -2341,7 +2353,9 @@
    },
    "result": {
     "total": 0,
-    "failed": 0
+    "failed": 0,
+    "published": 0,
+    "superseded": 0
    },
    "after": {
     "metric_collection_spec": [],
@@ -2617,7 +2631,9 @@
    },
    "result": {
     "total": 0,
-    "failed": 0
+    "failed": 0,
+    "published": 0,
+    "superseded": 0
    },
    "after": {
     "metric_collection_spec": [],
@@ -2893,7 +2909,9 @@
    },
    "result": {
     "total": 0,
-    "failed": 0
+    "failed": 0,
+    "published": 0,
+    "superseded": 0
    },
    "after": {
     "metric_collection_spec": [],

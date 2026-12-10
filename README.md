@@ -561,6 +561,15 @@ these failure records or run summaries. Abandoned-worker warnings use fixed text
 logs; Rust HTTP response logs contain only method and numeric status.
 Previously stored errors are not rewritten by this change.
 
+The one-shot condition command and the fleet-wide `condition_evaluator`
+heartbeat count successful evaluations as `published` when the result was
+stored and `superseded` when the condition was edited, disabled or deleted,
+or an equally recent or newer attempt already published. A superseded result
+preserves the successful exit and heartbeat status of an otherwise healthy run.
+The heartbeat's `evaluated` count equals `published + superseded + failed`.
+A stored failure diagnostic counts only toward `failed`. Targeted commands
+report the same outcomes and leave the fleet heartbeat untouched.
+
 Condition failures emit one ERROR event per condition in the web/agent logs:
 `Condition failure condition_id=<id> stage=evaluation|publication category=<type>`
 with `failure_published` true only when the fallback critical result was actually

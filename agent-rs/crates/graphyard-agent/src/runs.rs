@@ -552,26 +552,35 @@ pub(crate) async fn run_conditions_until_shutdown<S: ConditionSamples, C: Clock>
                 ),
                 Err(category) => ("evaluation", Err(category)),
             };
-        if let Err(category) = saved {
-            run.failed += 1;
-            let category = error_category(category);
-            let failure_published = store
-                .update_condition_failure(
-                    condition.clone(),
-                    StatusLevel::Critical,
-                    format!("evaluation error: {category}"),
-                    attempted_at,
-                )
-                .await
-                .unwrap_or(false);
-            log::error!(
-                "Condition failure condition_id={} stage={} category={} failure_published={}",
-                condition.id,
-                stage,
-                category,
-                failure_published
-            );
-        }
+        let category = match saved {
+            Ok(true) => {
+                run.published += 1;
+                continue;
+            }
+            Ok(false) => {
+                run.superseded += 1;
+                continue;
+            }
+            Err(category) => category,
+        };
+        run.failed += 1;
+        let category = error_category(category);
+        let failure_published = store
+            .update_condition_failure(
+                condition.clone(),
+                StatusLevel::Critical,
+                format!("evaluation error: {category}"),
+                attempted_at,
+            )
+            .await
+            .unwrap_or(false);
+        log::error!(
+            "Condition failure condition_id={} stage={} category={} failure_published={}",
+            condition.id,
+            stage,
+            category,
+            failure_published
+        );
     }
     let no_work = run.total == 0;
     if condition_id.is_none() && !(no_work && stopping.get()) {
@@ -579,6 +588,8 @@ pub(crate) async fn run_conditions_until_shutdown<S: ConditionSamples, C: Clock>
         let mut details = vec![
             ("evaluated".to_owned(), count(run.total)),
             ("failed".to_owned(), count(run.failed)),
+            ("published".to_owned(), count(run.published)),
+            ("superseded".to_owned(), count(run.superseded)),
         ];
         if no_work {
             details.push(("no_work".to_owned(), 1));

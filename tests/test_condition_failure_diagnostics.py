@@ -100,7 +100,7 @@ def test_condition_scan_publishes_results_and_heartbeat_when_log_handler_fails(
     finally:
         services.logger.removeHandler(handler)
 
-    assert result == services.ConditionEvaluationRun(total=2, failed=1)
+    assert result == services.ConditionEvaluationRun(total=2, failed=1, published=1)
     assert len(logged) == 1 and f"condition_id={first.pk}" in logged[0]
     first.refresh_from_db()
     second.refresh_from_db()
@@ -111,4 +111,9 @@ def test_condition_scan_publishes_results_and_heartbeat_when_log_handler_fails(
     heartbeat = PipelineHeartbeat.objects.get(name="condition_evaluator")
     assert heartbeat.status == StatusLevel.WARNING
     assert heartbeat.last_error == "1 condition(s) failed"
-    assert heartbeat.details == {"evaluated": 2, "failed": 1}
+    assert heartbeat.details == {
+        "evaluated": 2,
+        "failed": 1,
+        "published": 1,
+        "superseded": 0,
+    }

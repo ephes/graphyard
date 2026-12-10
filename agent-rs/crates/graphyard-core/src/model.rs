@@ -315,6 +315,8 @@ pub struct ConditionEvaluation {
 pub struct ConditionEvaluationRun {
     pub total: u64,
     pub failed: u64,
+    pub published: u64,
+    pub superseded: u64,
 }
 
 /// `services.py:MetricCollectionSpecRun`: counters of one metrics run.

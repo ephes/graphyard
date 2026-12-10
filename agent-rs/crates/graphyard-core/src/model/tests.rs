@@ -239,7 +239,12 @@ fn result_types_match_the_python_dataclasses() {
     assert_fields(
         &fixture,
         "ConditionEvaluationRun",
-        &[("total", true), ("failed", true)],
+        &[
+            ("total", true),
+            ("failed", true),
+            ("published", false),
+            ("superseded", false),
+        ],
     );
     assert_fields(
         &fixture,

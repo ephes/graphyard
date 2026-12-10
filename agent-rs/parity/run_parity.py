@@ -151,14 +151,14 @@ ROUNDS = (
         {"INFLUX_API_MODE": "v2"},
         evaluate=True,
         expect_code=1,
-        expect_stdout="Condition evaluation completed with failures (4/18).\n",
+        expect_stdout="Condition evaluation completed with failures (4/18) published=14 superseded=0.\n",
     ),
     Round(
         "evaluate-conditions --condition-id, v3",
         {"INFLUX_API_MODE": "v3"},
         evaluate=True,
         condition="cpu by round",
-        expect_stdout="Condition evaluation completed (1).\n",
+        expect_stdout="Condition evaluation completed (1) published=1 superseded=0.\n",
     ),
     Round(
         "evaluate-conditions --condition-id of a disabled condition",

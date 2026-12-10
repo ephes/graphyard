@@ -86,7 +86,7 @@ fn a_run_without_failures_reports_the_summary_and_exits_0() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(
         text(&output.stdout),
-        "Condition evaluation completed (3).\n"
+        "Condition evaluation completed (3) published=3 superseded=0.\n"
     );
     // No startup lines; one bounded v2 transfer log per query.
     assert_eq!(
@@ -105,7 +105,10 @@ fn a_run_without_failures_reports_the_summary_and_exits_0() {
         assert_eq!(db.text("condition_definition", name, "status"), "warning");
     }
     assert_eq!(db.text("condition_definition", "c disabled", "message"), "");
-    assert_eq!(heartbeat_details(&db), r#"{"evaluated": 3, "failed": 0}"#);
+    assert_eq!(
+        heartbeat_details(&db),
+        r#"{"evaluated": 3, "failed": 0, "published": 3, "superseded": 0}"#
+    );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "status"),
         "ok"
@@ -122,7 +125,7 @@ fn failed_conditions_report_a_command_error_and_exit_1() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         text(&output.stdout),
-        "Condition evaluation completed with failures (3/3).\n"
+        "Condition evaluation completed with failures (3/3) published=0 superseded=0.\n"
     );
     assert_eq!(
         text(&output.stderr),
@@ -139,7 +142,10 @@ fn failed_conditions_report_a_command_error_and_exit_1() {
         db.text("condition_definition", "a cpu", "status"),
         "critical"
     );
-    assert_eq!(heartbeat_details(&db), r#"{"evaluated": 3, "failed": 3}"#);
+    assert_eq!(
+        heartbeat_details(&db),
+        r#"{"evaluated": 3, "failed": 3, "published": 0, "superseded": 0}"#
+    );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "last_error"),
         "3 condition(s) failed"
@@ -163,7 +169,7 @@ fn condition_id_evaluates_only_that_condition() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(
         text(&output.stdout),
-        "Condition evaluation completed (1).\n"
+        "Condition evaluation completed (1) published=1 superseded=0.\n"
     );
     assert_eq!(server.requests().len(), 1);
     assert_eq!(db.text("condition_definition", "a cpu", "message"), "");
@@ -204,7 +210,10 @@ fn only_the_exact_enabled_flag_admits_conditions() {
         "CommandError: No matching enabled condition.\n"
     );
     assert_eq!(sweep.status.code(), Some(0), "{sweep:?}");
-    assert_eq!(text(&sweep.stdout), "Condition evaluation completed (1).\n");
+    assert_eq!(
+        text(&sweep.stdout),
+        "Condition evaluation completed (1) published=1 superseded=0.\n"
+    );
     assert_eq!(server.requests(), ["POST /api/v2/query?org=o"]);
     assert_eq!(
         db.text("condition_definition", "legacy flag", "message"),
@@ -214,7 +223,10 @@ fn only_the_exact_enabled_flag_admits_conditions() {
         db.text("condition_definition", "enabled", "message"),
         "No samples available in condition window"
     );
-    assert_eq!(heartbeat_details(&db), r#"{"evaluated": 1, "failed": 0}"#);
+    assert_eq!(
+        heartbeat_details(&db),
+        r#"{"evaluated": 1, "failed": 0, "published": 1, "superseded": 0}"#
+    );
 }
 
 #[test]
@@ -241,7 +253,7 @@ fn agent_records_empty_sweeps_as_liveness_without_advancing_success() {
     assert_eq!(last_success(), rusqlite::types::Value::Null);
     assert_eq!(
         heartbeat_details(&db),
-        r#"{"evaluated": 0, "failed": 0, "no_work": 1}"#
+        r#"{"evaluated": 0, "failed": 0, "published": 0, "superseded": 0, "no_work": 1}"#
     );
     let empty_update = last_update();
 
@@ -254,7 +266,10 @@ fn agent_records_empty_sweeps_as_liveness_without_advancing_success() {
     db.execute("UPDATE condition_definition SET enabled = 1");
     sweep();
     assert_eq!(server.requests().len(), 1);
-    assert_eq!(heartbeat_details(&db), r#"{"evaluated": 1, "failed": 0}"#);
+    assert_eq!(
+        heartbeat_details(&db),
+        r#"{"evaluated": 1, "failed": 0, "published": 1, "superseded": 0}"#
+    );
     let success = last_success();
     assert_ne!(success, rusqlite::types::Value::Null);
     let successful_update = last_update();
@@ -282,7 +297,7 @@ fn unreadable_conditions_fail_locally_and_healthy_siblings_publish() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(
         text(&output.stdout),
-        "Condition evaluation completed with failures (2/4).\n"
+        "Condition evaluation completed with failures (2/4) published=2 superseded=0.\n"
     );
     assert_eq!(server.requests(), ["POST /api/v2/query?org=o"; 2]);
     for name in ["b cpu", "d cpu"] {
@@ -297,7 +312,10 @@ fn unreadable_conditions_fail_locally_and_healthy_siblings_publish() {
     let stderr = text(&output.stderr);
     assert!(stderr.contains("condition_id=2 stage=admission"));
     assert!(stderr.contains("condition_id=5 stage=admission"));
-    assert_eq!(heartbeat_details(&db), r#"{"evaluated": 4, "failed": 2}"#);
+    assert_eq!(
+        heartbeat_details(&db),
+        r#"{"evaluated": 4, "failed": 2, "published": 2, "superseded": 0}"#
+    );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "status"),
         "warning"

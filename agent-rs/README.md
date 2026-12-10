@@ -403,9 +403,9 @@ selecting conditions and when checking eligibility before publication.
 Only full runs update the global `condition_evaluator` heartbeat. Targeted
 runs leave it untouched. A missing, disabled or out-of-range ID prints
 `CommandError: No matching enabled condition.` to stderr and exits 1.
-A matching run reports `Condition evaluation completed (<total>).` on stdout and
+A matching run reports `Condition evaluation completed (<total>) published=<n> superseded=<n>.` on stdout and
 exits 0, or reports `Condition evaluation completed with failures
-(<failed>/<total>).`, stderr `CommandError: <failed> condition evaluation(s)
+(<failed>/<total>) published=<n> superseded=<n>.`, stderr `CommandError: <failed> condition evaluation(s)
 failed.` and exit 1. The Rust sweep counts each unreadable stored condition
 as one failure and continues evaluating readable rows. It logs the numeric
 ID and error category and leaves the unreadable row untouched. A targeted

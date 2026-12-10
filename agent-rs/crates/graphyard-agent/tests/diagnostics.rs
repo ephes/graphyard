@@ -315,7 +315,7 @@ async fn oversized_condition_tags_fail_before_evaluation_and_keep_siblings_runni
     );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "details"),
-        r#"{"evaluated": 2, "failed": 1}"#
+        r#"{"evaluated": 2, "failed": 1, "published": 1, "superseded": 0}"#
     );
 
     let heartbeat = db.rows("pipeline_heartbeat");

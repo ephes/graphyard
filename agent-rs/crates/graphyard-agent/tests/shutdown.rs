@@ -226,7 +226,10 @@ fn shutdown_publishes_the_current_condition_without_querying_the_next() {
     );
     let details: serde_json::Value =
         serde_json::from_str(&db.text("pipeline_heartbeat", heartbeat, "details")).unwrap();
-    assert_eq!(details, json!({"evaluated": 1, "failed": 0, "partial": 1}));
+    assert_eq!(
+        details,
+        json!({"evaluated": 1, "failed": 0, "published": 1, "superseded": 0, "partial": 1})
+    );
 }
 
 #[test]

@@ -69,6 +69,8 @@ class ConditionEvaluation:
 class ConditionEvaluationRun:
     total: int
     failed: int
+    published: int = 0
+    superseded: int = 0
 
 
 @dataclass(frozen=True)
@@ -436,6 +438,8 @@ def evaluate_conditions_once(
 
     total = 0
     failed = 0
+    published = 0
+    superseded = 0
 
     for condition in conditions:
         total += 1
@@ -447,14 +451,17 @@ def evaluate_conditions_once(
         try:
             result = evaluate_condition(condition, now=attempted_at)
             stage = "publication"
-            _publish_condition_result(
+            if _publish_condition_result(
                 condition.pk,
                 attempted_at,
                 definition=definition,
                 status=result.status,
                 message=result.message,
                 last_value=result.last_value,
-            )
+            ):
+                published += 1
+            else:
+                superseded += 1
         except Exception as err:  # noqa: BLE001
             failed += 1
             category = error_category(err)
@@ -493,11 +500,18 @@ def evaluate_conditions_once(
             "condition_evaluator",
             status=heartbeat_status,
             last_error="" if failed == 0 else f"{failed} condition(s) failed",
-            details={"evaluated": total, "failed": failed},
+            details={
+                "evaluated": total,
+                "failed": failed,
+                "published": published,
+                "superseded": superseded,
+            },
             success=failed == 0,
         )
 
-    return ConditionEvaluationRun(total=total, failed=failed)
+    return ConditionEvaluationRun(
+        total=total, failed=failed, published=published, superseded=superseded
+    )
 
 
 def _warn_subject_mapping_once(key: str, message: str, *args: object) -> None:

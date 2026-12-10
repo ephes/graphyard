@@ -193,6 +193,16 @@ async fn every_run_scenario_matches_python() {
                 Ok(run) => {
                     assert_eq!(run.total, expected["total"].as_u64().unwrap(), "{name}");
                     assert_eq!(run.failed, expected["failed"].as_u64().unwrap(), "{name}");
+                    assert_eq!(
+                        run.published,
+                        expected["published"].as_u64().unwrap(),
+                        "{name}"
+                    );
+                    assert_eq!(
+                        run.superseded,
+                        expected["superseded"].as_u64().unwrap(),
+                        "{name}"
+                    );
                 }
                 Err(err) => check_error(&err, &scenario["error"], name),
             }
@@ -207,8 +217,9 @@ async fn every_run_scenario_matches_python() {
             // The Rust heartbeat records liveness without claiming success on an empty sweep.
             if name == "no_conditions" && table == "pipeline_heartbeat" {
                 expected[0]["last_success"] = Value::Null;
-                expected[0]["details"] =
-                    Value::from(r#"{"evaluated": 0, "failed": 0, "no_work": 1}"#);
+                expected[0]["details"] = Value::from(
+                    r#"{"evaluated": 0, "failed": 0, "published": 0, "superseded": 0, "no_work": 1}"#,
+                );
             }
             assert_rows(&db.rows(table), &expected, &format!("{name}: {table}"));
         }

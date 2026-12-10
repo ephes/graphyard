@@ -160,7 +160,7 @@ A result can replace an observation only if its attempt started after the
 stored timestamp and the evaluated definition still matches. The agent
 compares timestamps as UTC instants at microsecond precision, including
 older SQLite datetime formats.
-The command prints `Condition evaluation completed (<total>).` and exits 0,
+The command prints `Condition evaluation completed (<total>) published=<n> superseded=<n>.` and exits 0,
 or prints the failures and
 `CommandError: <n> condition evaluation(s) failed.` and exits 1. It reads
 only the process environment, so on macmini it runs with the unit's

@@ -428,7 +428,7 @@ fn run_once_writes_the_rows_and_lines_of_every_collector_family() {
     );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "details"),
-        r#"{"evaluated": 2, "failed": 0}"#
+        r#"{"evaluated": 2, "failed": 0, "published": 2, "superseded": 0}"#
     );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "status"),
@@ -568,7 +568,7 @@ fn evaluate_conditions_writes_the_condition_rows_and_the_heartbeat() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(
         text(&output.stdout),
-        "Condition evaluation completed (2).\n"
+        "Condition evaluation completed (2) published=2 superseded=0.\n"
     );
     assert_eq!(
         text(&output.stderr),
@@ -604,7 +604,7 @@ fn evaluate_conditions_writes_the_condition_rows_and_the_heartbeat() {
     );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "details"),
-        r#"{"evaluated": 2, "failed": 0}"#
+        r#"{"evaluated": 2, "failed": 0, "published": 2, "superseded": 0}"#
     );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "status"),
@@ -630,13 +630,13 @@ fn evaluate_conditions_writes_the_condition_rows_and_the_heartbeat() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(
         text(&output.stdout),
-        "Condition evaluation completed (1).\n"
+        "Condition evaluation completed (1) published=1 superseded=0.\n"
     );
     assert_eq!(fake.requests().len(), 3);
     assert_eq!(db.text("condition_definition", "disk", "message"), "old");
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "details"),
-        r#"{"evaluated": 2, "failed": 0}"#
+        r#"{"evaluated": 2, "failed": 0, "published": 2, "superseded": 0}"#
     );
 }
 

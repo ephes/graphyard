@@ -262,7 +262,7 @@ fn run_once_calls_both_loops_and_writes_only_to_the_file() {
     );
     assert_eq!(
         db.text("pipeline_heartbeat", "condition_evaluator", "details"),
-        r#"{"evaluated": 1, "failed": 0}"#
+        r#"{"evaluated": 1, "failed": 0, "published": 1, "superseded": 0}"#
     );
 }
 

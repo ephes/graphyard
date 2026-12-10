@@ -657,7 +657,7 @@ stage (`evaluation` or `publication`), allowlisted category and `failure_publish
 No raw exception/query text enters that event or failure message. Heartbeat
 `condition_evaluator`: `ok`/`""`/success when nothing failed, else
 `warning`/`"<n> condition(s) failed"`/no success; details
-`{"evaluated": <total>, "failed": <failed>}`. Rust adds `"no_work": 1`
+`{"evaluated": <total>, "failed": <failed>, "published": <published>, "superseded": <superseded>}`. Rust adds `"no_work": 1`
 on an empty sweep, writes it without success and so refreshes liveness while
 preserving `last_success` (D-15; Python marks the empty sweep successful).
 stdout `Condition eval: evaluated=<total> failed=<failed>`.
@@ -2133,8 +2133,8 @@ evaluate-conditions`, in separate slices.
 enabled conditions in primary key order, optionally only the given id, with
 per-condition writes as in 3.5. Only full runs update the
 `condition_evaluator` heartbeat in either runtime. stdout
-`Condition evaluation completed (<total>).`, or `Condition evaluation
-completed with failures (<failed>/<total>).` followed by stderr
+`Condition evaluation completed (<total>) published=<n> superseded=<n>.`, or `Condition evaluation
+completed with failures (<failed>/<total>) published=<n> superseded=<n>.` followed by stderr
 `CommandError: <failed> condition evaluation(s) failed.` and exit 1. A
 failure outside a condition exits 1 with one error line (Python: traceback,
 P2); no colour (D-7); `--condition-id` parsed like the argparse `type=int`

@@ -1006,7 +1006,13 @@ def test_definition_edit_fences_pending_publication(monkeypatch, edit, failure):
         return [_sample(kwargs["now"], minutes_ago=0, value=99)]
 
     monkeypatch.setattr(influx, "query_condition_window", query)
-    evaluate_conditions_once(condition_id=condition.pk)
+    run = evaluate_conditions_once(condition_id=condition.pk)
+    assert (run.total, run.failed, run.published, run.superseded) == (
+        1,
+        int(failure),
+        0,
+        int(not failure),
+    )
     condition.refresh_from_db()
     assert condition.status == StatusLevel.WARNING
     assert condition.message == "retained evidence"

@@ -6,9 +6,9 @@
 //! the enabled conditions in primary key order (only the given id with
 //! `--condition-id`), the per-condition writes and, for a full run only, the
 //! `condition_evaluator` heartbeat (PLAN.md 3.5). Then the
-//! command's report: stdout `Condition evaluation completed (<total>).` and
+//! command's report: stdout `Condition evaluation completed (<total>) published=<n> superseded=<n>.` and
 //! exit 0, or stdout `Condition evaluation completed with failures
-//! (<failed>/<total>).`, stderr `CommandError: <failed> condition
+//! (<failed>/<total>) published=<n> superseded=<n>.`, stderr `CommandError: <failed> condition
 //! evaluation(s) failed.` and exit 1 (P1). A failure outside a condition
 //! (load, failure update, heartbeat) exits 1 with one stderr line where
 //! Python prints a traceback (P2). The database is opened and its schema
@@ -37,17 +37,18 @@ use crate::runs::{SystemClock, run_conditions};
 /// The command's report of a finished run: the stdout line and, when a
 /// condition failed, the `CommandError` message (`handle`, P1).
 pub fn report(run: &ConditionEvaluationRun) -> (String, Option<String>) {
+    let outcomes = format!("published={} superseded={}", run.published, run.superseded);
     if run.failed > 0 {
         (
             format!(
-                "Condition evaluation completed with failures ({}/{}).",
+                "Condition evaluation completed with failures ({}/{}) {outcomes}.",
                 run.failed, run.total
             ),
             Some(format!("{} condition evaluation(s) failed.", run.failed)),
         )
     } else {
         (
-            format!("Condition evaluation completed ({}).", run.total),
+            format!("Condition evaluation completed ({}) {outcomes}.", run.total),
             None,
         )
     }
@@ -127,24 +128,36 @@ pub fn evaluate_conditions(args: &EvaluateConditionsArgs, settings: &Settings) -
 mod tests {
     use super::*;
 
-    fn run(total: u64, failed: u64) -> ConditionEvaluationRun {
-        ConditionEvaluationRun { total, failed }
+    fn run(total: u64, failed: u64, superseded: u64) -> ConditionEvaluationRun {
+        ConditionEvaluationRun {
+            total,
+            failed,
+            published: total - failed - superseded,
+            superseded,
+        }
     }
 
     #[test]
     fn report_follows_handle() {
         assert_eq!(
-            report(&run(3, 0)),
-            ("Condition evaluation completed (3).".to_owned(), None)
-        );
-        assert_eq!(
-            report(&run(0, 0)),
-            ("Condition evaluation completed (0).".to_owned(), None)
-        );
-        assert_eq!(
-            report(&run(3, 1)),
+            report(&run(3, 0, 1)),
             (
-                "Condition evaluation completed with failures (1/3).".to_owned(),
+                "Condition evaluation completed (3) published=2 superseded=1.".to_owned(),
+                None
+            )
+        );
+        assert_eq!(
+            report(&run(0, 0, 0)),
+            (
+                "Condition evaluation completed (0) published=0 superseded=0.".to_owned(),
+                None
+            )
+        );
+        assert_eq!(
+            report(&run(3, 1, 1)),
+            (
+                "Condition evaluation completed with failures (1/3) published=1 superseded=1."
+                    .to_owned(),
                 Some("1 condition evaluation(s) failed.".to_owned())
             )
         );

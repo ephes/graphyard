@@ -23,14 +23,17 @@ class Command(BaseCommand):
         run = evaluate_conditions_once(condition_id=condition_id)
         if condition_id is not None and run.total == 0:
             raise CommandError("No matching enabled condition.")
+        outcomes = f"published={run.published} superseded={run.superseded}"
         if run.failed:
             self.stdout.write(
                 self.style.WARNING(
-                    f"Condition evaluation completed with failures ({run.failed}/{run.total})."
+                    f"Condition evaluation completed with failures ({run.failed}/{run.total}) {outcomes}."
                 )
             )
             raise CommandError(f"{run.failed} condition evaluation(s) failed.")
         else:
             self.stdout.write(
-                self.style.SUCCESS(f"Condition evaluation completed ({run.total}).")
+                self.style.SUCCESS(
+                    f"Condition evaluation completed ({run.total}) {outcomes}."
+                )
             )

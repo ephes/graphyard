@@ -144,7 +144,12 @@ def _run(raw: Any, scenario: dict[str, Any]) -> dict[str, Any]:
                 run = services.evaluate_conditions_once(
                     condition_id=scenario.get("condition_id")
                 )
-                result["result"] = {"total": run.total, "failed": run.failed}
+                result["result"] = {
+                    "total": run.total,
+                    "failed": run.failed,
+                    "published": run.published,
+                    "superseded": run.superseded,
+                }
         except Exception as err:  # noqa: BLE001
             result["error"] = {"class": type(err).__name__, "message": str(err)}
     after = {table: _store._rows(raw, table) for table in TABLES}
