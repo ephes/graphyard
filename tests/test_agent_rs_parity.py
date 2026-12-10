@@ -295,6 +295,11 @@ def test_every_spec_type_and_corpus_case_is_covered():
     assert [round_.expect_code for round_ in evaluate] == [1, 0, 1]
     assert all(round_.expect_stdout for round_ in evaluate[:2])
     assert evaluate[2].expect_stdout == ""
+    assert [round_.expect_error for round_ in evaluate] == [
+        None,
+        None,
+        "CommandError: No matching enabled condition.",
+    ]
     enabled = {c.name: c.enabled for c in corpus.conditions}
     assert [enabled.get(round_.condition) for round_ in evaluate] == [
         None,

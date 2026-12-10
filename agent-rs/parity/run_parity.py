@@ -129,6 +129,9 @@ class Round:
     expect_code: int = 0
     #: The Python command's stdout (checked for the ``evaluate`` rounds).
     expect_stdout: str | None = None
+    #: A stderr line the Python command must print (Rust's operator lines
+    #: must then match it too).
+    expect_error: str | None = None
 
 
 ROUNDS = (
@@ -164,6 +167,7 @@ ROUNDS = (
         condition="disabled condition",
         expect_code=1,
         expect_stdout="",
+        expect_error="CommandError: No matching enabled condition.",
     ),
 )
 #: Rounds of the agents' ``--run-once`` (the spec expectations cover these).
@@ -1534,6 +1538,14 @@ def run(args: argparse.Namespace) -> int:
                     f"round {round_no}: the Python command exited {python_run.code}"
                     f" with {python_run.stdout!r}, the corpus expects"
                     f" {round_.expect_code} with {round_.expect_stdout!r}"
+                )
+            if (
+                round_.expect_error is not None
+                and round_.expect_error not in python_run.stderr.splitlines()
+            ):
+                problems.append(
+                    f"round {round_no}: the Python command did not print"
+                    f" {round_.expect_error!r} on stderr"
                 )
             print(
                 f"round {round_no} ({round_.name}): {time.monotonic() - started:.1f}s,"
