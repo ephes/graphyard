@@ -59,7 +59,8 @@ def test_suggested_scope_round_trips_through_issuance_parsers():
     )
     parser = CreateToken().create_parser("manage.py", "create_ingest_token")
     args = parser.parse_args(["--name", "replacement", *shlex.split(suggestion)])
-    assert parse_host_scope_text(",".join(args.host_scope)) == [
+    # Row order follows the database collation; the entries themselves must match.
+    assert sorted(parse_host_scope_text(",".join(args.host_scope))) == [
         "lab-a.example",
         "lab_b",
     ]
