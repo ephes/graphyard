@@ -438,7 +438,14 @@ just manage apply_metric_collection_specs --file /etc/graphyard/metric-collectio
 ```
 
 The file may be either a JSON list of spec objects or an object with a
-`metric_collection_specs` list. Add `--prune` to delete existing rows whose
+`metric_collection_specs` list. Each definition requires `name` and `spec_type`.
+Optional fields are `enabled` (defaults to `true`), `interval_seconds` (defaults
+to 60) and `config` (defaults to an empty object and is validated by spec type).
+Any other field on the definition rejects the entire file before preview or apply
+queries the database. The error identifies the zero-based definition index and
+one-based field position in file order, without echoing the field name or value.
+
+Add `--prune` to delete existing rows whose
 `name` is omitted from the file:
 
 ```bash
@@ -519,8 +526,8 @@ Prune is opt-in and keyed only by `name`. Without `--prune`, unspecified specs
 are left untouched. With `--prune`, the command refuses an empty desired spec
 set so a broken render cannot wipe every spec row in one shot.
 
-Spec-file validation errors identify the zero-based definition index and known
-field (including supported typed config knobs), with a fixed reason. They omit
+Validation errors for known definition fields identify the zero-based definition
+index and affected field (including supported typed config knobs). They omit
 names, values, unknown model fields and raw model-validation exception chains.
 A failed apply emits no buffered success lines and rolls back all writes/pruning;
 correct the indexed definition locally and retry. Successful reconciliation still

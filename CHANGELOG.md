@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `apply_metric_collection_specs` rejects unknown fields on a definition during
+  preview and apply. A misspelling such as `enabeld` now stops the whole file
+  before any changes. Omitting `enabled` still defaults to `true`.
+
 - The Python `evaluate_conditions --condition-id N` command now exits 1 when
   no enabled condition matches, including IDs outside the signed 64-bit
   integer range. A full scan with no enabled conditions still exits 0.
