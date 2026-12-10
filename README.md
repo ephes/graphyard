@@ -902,7 +902,9 @@ keys for existing specs, but secrets are still plaintext at rest in the DB for M
 A staff account with only the view permission for collection specs sees the same
 masked copy as a read-only "Config" row; a config that is not a JSON object is
 shown as `********` as a whole. Every known secret key with a value other than
-`null` or an empty string is masked, including numbers such as `0`.
+`null` or an empty string is masked, including numbers such as `0`. In that
+read-only row, absolute URLs anywhere in the config also show `********` in place
+of userinfo (`user:password@`), every query value and the fragment.
 
 ### Registry bookkeeping for metric batches
 

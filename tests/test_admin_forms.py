@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from graphyard.admin import MetricCollectionSpecAdminForm
 from graphyard.models import MetricCollectionSpec, MetricCollectionSpecType
 
@@ -170,3 +172,28 @@ def test_falsy_but_present_secrets_are_masked(db):
         "password": "",
         "api_key": None,
     }
+
+
+def test_view_only_config_masks_credentials_inside_urls(db):
+    from django.contrib import admin
+
+    spec = MetricCollectionSpec.objects.create(
+        name="probe with url credentials",
+        spec_type=MetricCollectionSpecType.HTTP_PAGE_PROBE,
+        config={
+            "url": f"https://probe:{SYNTHETIC_SECRET}@example.test/health"
+            f"?token={SYNTHETIC_SECRET}&{SYNTHETIC_SECRET}#{SYNTHETIC_SECRET}",
+            "nested": [{"base_url": f"http://[::1@{SYNTHETIC_SECRET}"}],
+            "subject_id": "plain_value",
+        },
+    )
+    model_admin = admin.site._registry[MetricCollectionSpec]
+
+    shown = json.loads(model_admin.config_redacted(spec))
+
+    assert SYNTHETIC_SECRET not in json.dumps(shown)
+    assert shown["url"] == (
+        "https://********@example.test/health?token=********&********#********"
+    )
+    assert shown["nested"] == [{"base_url": "********"}]
+    assert shown["subject_id"] == "plain_value"

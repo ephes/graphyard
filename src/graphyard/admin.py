@@ -4,6 +4,7 @@ import copy
 import json
 import sqlite3
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from django.contrib import admin
 from django import forms
@@ -33,6 +34,41 @@ _SECRET_CONFIG_KEYS = {
     "token",
     "api_key",
 }
+
+
+def _redact_url_credentials(value: str, mask: str) -> str:
+    """Mask userinfo, query values and fragment of an absolute URL string."""
+    if "://" not in value:
+        return value
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return mask  # Fail closed: an unparsable URL may still carry secrets.
+    if not parts.netloc:
+        return value
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = f"{mask}@{netloc.rsplit('@', 1)[1]}"
+    query = (
+        "&".join(
+            f"{item.split('=', 1)[0]}={mask}" if "=" in item else mask
+            for item in parts.query.split("&")
+        )
+        if parts.query
+        else ""
+    )
+    fragment = mask if parts.fragment else ""
+    return urlunsplit((parts.scheme, netloc, parts.path, query, fragment))
+
+
+def _redact_urls(value: Any, mask: str) -> Any:
+    if isinstance(value, str):
+        return _redact_url_credentials(value, mask)
+    if isinstance(value, dict):
+        return {key: _redact_urls(item, mask) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_urls(item, mask) for item in value]
+    return value
 
 
 class DefinitionAdminForm(ModelForm):
@@ -428,10 +464,14 @@ class MetricCollectionSpecAdmin(DefinitionAdmin):
         if not isinstance(config, dict):
             # Fail closed: only the known dict layout has known secret keys.
             return MetricCollectionSpecAdminForm.REDACTED
-        # ASCII escapes keep lone surrogates from failing the UTF-8 response.
-        return json.dumps(
-            MetricCollectionSpecAdminForm._redact_config(config), sort_keys=True
+        mask = MetricCollectionSpecAdminForm.REDACTED
+        # View-only staff also must not read credentials embedded in URLs
+        # (userinfo, query tokens), which editors see and keep on save.
+        redacted = _redact_urls(
+            MetricCollectionSpecAdminForm._redact_config(config), mask
         )
+        # ASCII escapes keep lone surrogates from failing the UTF-8 response.
+        return json.dumps(redacted, sort_keys=True)
 
 
 @admin.register(PipelineHeartbeat)
