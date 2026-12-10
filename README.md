@@ -526,8 +526,8 @@ Prune is opt-in and keyed only by `name`. Without `--prune`, unspecified specs
 are left untouched. With `--prune`, the command refuses an empty desired spec
 set so a broken render cannot wipe every spec row in one shot.
 
-Spec-file validation errors identify the zero-based definition index and known
-field (including supported typed config knobs), with a fixed reason. They omit
+Validation errors for known definition fields identify the zero-based definition
+index and affected field (including supported typed config knobs). They omit
 names, values, unknown model fields and raw model-validation exception chains.
 A failed apply emits no buffered success lines and rolls back all writes/pruning;
 correct the indexed definition locally and retry. Successful reconciliation still
