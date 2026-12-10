@@ -174,21 +174,22 @@ def test_falsy_but_present_secrets_are_masked(db):
     }
 
 
-def test_view_only_config_masks_credentials_inside_urls(db):
+def test_view_only_config_masks_url_values_whole(db):
     from django.contrib import admin
 
     spec = MetricCollectionSpec.objects.create(
         name="probe with url credentials",
         spec_type=MetricCollectionSpecType.HTTP_PAGE_PROBE,
         config={
-            "url": f"https://probe:{SYNTHETIC_SECRET}@example.test/health"
-            f"?token={SYNTHETIC_SECRET}&{SYNTHETIC_SECRET}#{SYNTHETIC_SECRET}",
+            "url": f"https://probe:{SYNTHETIC_SECRET}@example.test/health",
             "nested": [
-                {"base_url": f"http://[::1@{SYNTHETIC_SECRET}"},
-                {"base_url": f"\u00a0https://u:{SYNTHETIC_SECRET}@ha.test/?t=1 "},
-                {"base_url": f"://{SYNTHETIC_SECRET}@"},
+                {"base_url": f"http://u:pa/{SYNTHETIC_SECRET}@ha.test"},
+                {"base_url": f"\u00a0HTTPS://ha.test/?k={SYNTHETIC_SECRET}= "},
+                {"base_url": f"https:ha.test/{SYNTHETIC_SECRET}"},
+                {"other": f"ftp://{SYNTHETIC_SECRET}@x"},
             ],
             "subject_id": "plain_value",
+            "device_mac": "aa:bb:cc:dd:ee:ff",
         },
     )
     model_admin = admin.site._registry[MetricCollectionSpec]
@@ -196,12 +197,12 @@ def test_view_only_config_masks_credentials_inside_urls(db):
     shown = json.loads(model_admin.config_redacted(spec))
 
     assert SYNTHETIC_SECRET not in json.dumps(shown)
-    assert shown["url"] == (
-        "https://********@example.test/health?token=********&********#********"
-    )
+    assert shown["url"] == "********"
     assert shown["nested"] == [
         {"base_url": "********"},
-        {"base_url": "https://********@ha.test/?t=********"},
         {"base_url": "********"},
+        {"base_url": "********"},
+        {"other": "********"},
     ]
     assert shown["subject_id"] == "plain_value"
+    assert shown["device_mac"] == "aa:bb:cc:dd:ee:ff"

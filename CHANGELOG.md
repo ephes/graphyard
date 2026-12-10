@@ -6,8 +6,8 @@
   no longer fails with HTTP 500 for a staff account that only has the view
   permission. Such an account sees the config with known secret keys masked as
   `********` (non-object configs fully masked), never the raw JSON Django
-  would otherwise render for read-only fields; credentials inside URL values
-  (userinfo, query values, fragment) are masked there as well. Masking now also covers
+  would otherwise render for read-only fields; URL values are masked there in
+  full, since userinfo, path and query can all carry credentials. Masking now also covers
   non-empty falsy secret values such as a numeric `basic_password` of `0`,
   which collectors send as `"0"` (also on the editable form).
   `POST /v1/metrics` now rejects a tag key that is empty, equals `time` or

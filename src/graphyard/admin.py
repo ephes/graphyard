@@ -4,7 +4,6 @@ import copy
 import json
 import sqlite3
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 from django.contrib import admin
 from django import forms
@@ -37,29 +36,15 @@ _SECRET_CONFIG_KEYS = {
 
 
 def _redact_url_credentials(value: str, mask: str) -> str:
-    """Mask userinfo, query values and fragment of an absolute URL string."""
-    if "://" not in value:
-        return value
-    try:
-        # Collectors strip surrounding whitespace before they use a URL.
-        parts = urlsplit(value.strip())
-    except ValueError:
-        parts = None
-    if parts is None or not parts.netloc:
-        return mask  # Fail closed: an unparsable URL may still carry secrets.
-    netloc = parts.netloc
-    if "@" in netloc:
-        netloc = f"{mask}@{netloc.rsplit('@', 1)[1]}"
-    query = (
-        "&".join(
-            f"{item.split('=', 1)[0]}={mask}" if "=" in item else mask
-            for item in parts.query.split("&")
-        )
-        if parts.query
-        else ""
-    )
-    fragment = mask if parts.fragment else ""
-    return urlunsplit((parts.scheme, netloc, parts.path, query, fragment))
+    """Mask a URL string whole: userinfo, path and query may all hold secrets.
+
+    Parsing is not trusted here (an unescaped ``/`` or ``=`` in a credential
+    shifts the parts), so any value that looks like a URL is hidden entirely.
+    """
+    folded = value.strip().lower()
+    if "://" in folded or folded.startswith(("http:", "https:")):
+        return mask
+    return value
 
 
 def _redact_urls(value: Any, mask: str) -> Any:
