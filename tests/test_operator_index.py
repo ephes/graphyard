@@ -52,7 +52,7 @@ def test_conditions_sorted_by_severity_then_name(operator_client):
     _fresh_pipelines()
     _condition("a-ok", "ok")
     _condition("z-warning", "warning")
-    _condition("m-critical", "critical", last_value=97.25, message="disk at 97%")
+    _condition("m-critical", "critical", last_value=0.0004, message="disk at 97%")
     _condition("b-warning", "warning")
     _condition("aa-disabled-critical", "critical", enabled=False)
 
@@ -66,7 +66,7 @@ def test_conditions_sorted_by_severity_then_name(operator_client):
     assert "aa-disabled-critical" not in html
     critical = ConditionDefinition.objects.get(name="m-critical")
     assert f'href="/v1/conditions/{critical.id}"' in html
-    assert "97.25" in html
+    assert "0.0004" in html
     assert "disk at 97%" in html
     assert response.context["condition_counts"] == {
         "total": 4,

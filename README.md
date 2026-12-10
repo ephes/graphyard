@@ -13,7 +13,9 @@ Each row shows status, last value, the age of the last evaluation, the message
 and a link to `/v1/conditions/<id>`. When the condition evaluator heartbeat is
 warning or critical, a banner marks every condition status as possibly stale.
 The page reads hosts, services, conditions and heartbeats in one database
-snapshot. The JSON APIs are unchanged.
+snapshot, like `/v1/health`; on SQLite the configured `BEGIN IMMEDIATE`
+briefly reserves the writer for those reads, so the page waits for a running
+ingest commit. The JSON APIs are unchanged.
 
 ## Software inventory pilot
 

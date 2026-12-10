@@ -1035,7 +1035,6 @@ def _condition_row(condition: ConditionDefinition, now: datetime) -> dict[str, o
 @never_cache
 @login_required
 def host_service_index(request: HttpRequest) -> HttpResponse:
-    now = timezone.now()
     # One read snapshot: hosts, services, conditions and pipeline heartbeats
     # on the page come from the same committed state. login_required has
     # resolved the session before the snapshot starts.
@@ -1064,6 +1063,9 @@ def host_service_index(request: HttpRequest) -> HttpResponse:
             for heartbeat in PipelineHeartbeat.objects.filter(name__in=PIPELINE_NAMES)
         }
 
+    # Take the clock after the snapshot: an evaluation committed while the
+    # request waited for the snapshot must not look like it is in the future.
+    now = timezone.now()
     pipelines = []
     for name in PIPELINE_NAMES:
         component = _heartbeat_component(heartbeats.get(name), now)
