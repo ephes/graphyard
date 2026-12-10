@@ -13,7 +13,7 @@ from time import monotonic
 from urllib.parse import parse_qsl, urlencode
 
 import httpx
-from django.db import connections, transaction
+from django.db import connections, router, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 from packaging.version import Version
@@ -271,11 +271,15 @@ def _plan_connection(alias):
 
 
 def plan_registry(registry):
-    rows = InventoryRelease.objects.filter(
-        Q(enabled=True) | Q(source_id__in=registry)
-    ).only("source_id", "enabled", "definition")
+    # Preview the database refresh() writes to, not a read replica.
+    alias = router.db_for_write(InventoryRelease)
+    rows = (
+        InventoryRelease.objects.using(alias)
+        .filter(Q(enabled=True) | Q(source_id__in=registry))
+        .only("source_id", "enabled", "definition")
+    )
     changes = dict.fromkeys(registry, "new")
-    with _plan_connection(rows.db):
+    with _plan_connection(alias):
         current = list(rows)
     for row in current:
         key = row.source_id
