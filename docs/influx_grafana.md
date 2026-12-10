@@ -168,9 +168,10 @@ export PATH="$(brew --prefix influxdb@2)/bin:$PATH"
 The Procfile starts `influxd` with its default listener `:8086` on all
 interfaces (the Grafana container reaches it through `host-gateway`). The
 Grafana credentials below are published in this repository, so create them
-only on a machine where other hosts cannot reach port 8086: block incoming
-connections to it in the host firewall (on macOS the application firewall
-for `influxd`) or stay off untrusted networks.
+only on a machine whose host firewall blocks incoming connections to port 8086
+from other hosts (on macOS the application firewall for `influxd`), and keep
+that block in place whenever this InfluxDB runs. Connections from the local
+Grafana container still arrive through Docker's host gateway.
 
 Run these steps only against a local development instance. Start just InfluxDB
 first with `uvx honcho start influxdb` from the repo root (the Procfile prefers
@@ -279,13 +280,16 @@ printf 'header = "Authorization: Token %s"\n' "$GRAPHYARD_INFLUX_FLUX_TOKEN" \
     --header 'Content-Type: application/vnd.flux' --header 'Accept: application/csv' \
     --request POST 'http://127.0.0.1:8086/api/v2/query?org=graphyard' \
     --data 'from(bucket: "graphyard") |> range(start: -5m) |> filter(fn: (r) => r._measurement == "graphyard_metrics" and r._field == "value" and r.metric == "local.bootstrap") |> last()' \
-  | grep -q 'local\.bootstrap' && echo "Flux read OK"
+  | uv run python -c 'import csv,sys; rows=list(csv.DictReader(l for l in sys.stdin if l.strip() and not l.startswith("#"))); assert any(r.get("metric") == "local.bootstrap" and r.get("_value") in ("1", "1.0") for r in rows), rows; print("Flux read OK")'
 ```
 
 Require `InfluxQL read OK` and `Flux read OK`: a 200 response alone can contain
 an InfluxQL error, and an empty series does not prove the writer works. A
-missing `Flux read OK` with a working InfluxQL read points at an empty, wrong
-or non-exported `GRAPHYARD_INFLUX_FLUX_TOKEN`. A 401 means the read
+missing `Flux read OK` with a working InfluxQL read points at an empty or
+wrong `GRAPHYARD_INFLUX_FLUX_TOKEN`. This check reads the shell variable, but
+Docker only receives an exported one: before `just dev`, in the same shell,
+`printenv GRAPHYARD_INFLUX_FLUX_TOKEN >/dev/null && echo "Flux token exported"`
+must print its message, else only Grafana's Flux datasource fails. A 401 means the read
 credentials are missing/wrong; a database/retention-policy error or missing data
 calls for checking the DBRP mapping and Django bucket/measurement.
 
@@ -293,9 +297,11 @@ Stop the standalone InfluxDB process and run `just dev`. Grafana's provisioned
 URL is `http://graphyard-influxdb:8086`; Docker's `host-gateway` alias must reach
 the host InfluxDB listener. If the preceding host query succeeds but Grafana
 cannot connect, check that container-to-host path and listener/firewall settings.
-In Grafana Explore, select `Graphyard InfluxDB` and run the same synthetic SELECT,
-then `Graphyard InfluxDB (Flux)` with the Flux query above, to validate the
-container path for both datasources. Real dashboard panels additionally need the
+Once the stack is up, rerun the write step above (both queries look back only
+five minutes, and the first Grafana start can take longer while Docker pulls
+the image). Then, in Grafana Explore, select `Graphyard InfluxDB` and run the
+same synthetic SELECT, and `Graphyard InfluxDB (Flux)` with the Flux query
+above, to validate the container path for both datasources. Real dashboard panels additionally need the
 corresponding collector metrics and tags; the smoke point does not populate them.
 
 ### Local InfluxDB 3 path
