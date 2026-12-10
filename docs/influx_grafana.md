@@ -280,7 +280,7 @@ printf 'header = "Authorization: Token %s"\n' "$GRAPHYARD_INFLUX_FLUX_TOKEN" \
     --header 'Content-Type: application/vnd.flux' --header 'Accept: application/csv' \
     --request POST 'http://127.0.0.1:8086/api/v2/query?org=graphyard' \
     --data 'from(bucket: "graphyard") |> range(start: -5m) |> filter(fn: (r) => r._measurement == "graphyard_metrics" and r._field == "value" and r.metric == "local.bootstrap") |> last()' \
-  | uv run python -c 'import csv,sys; rows=list(csv.DictReader(l for l in sys.stdin if l.strip() and not l.startswith("#"))); assert any(r.get("metric") == "local.bootstrap" and r.get("_value") in ("1", "1.0") for r in rows), rows; print("Flux read OK")'
+  | uv run python -c 'import csv,sys; rows=list(csv.reader(l for l in sys.stdin if l.strip() and not l.startswith("#"))); assert not any("error" in r[:3] for r in rows), rows; data=[dict(zip(rows[0], r)) for r in rows[1:]]; assert any(d.get("metric") == "local.bootstrap" and d.get("_value") in ("1", "1.0") for d in data), rows; print("Flux read OK")'
 ```
 
 Require `InfluxQL read OK` and `Flux read OK`: a 200 response alone can contain
