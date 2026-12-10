@@ -1040,6 +1040,17 @@ Seed (or update) a practical host disk-usage condition:
 just manage seed_disk_usage_condition --host macmini --mountpoint /
 ```
 
+Preview a threshold change before applying it, especially for a paused alarm:
+
+```bash
+just manage seed_disk_usage_condition --host macmini --mountpoint / --warning-threshold 0.85 --dry-run
+```
+
+The preview reads the write database and reports whether the named condition is
+new, changed or identical. For a changed condition it shows each old and planned
+field value, including `enabled: false -> true` when seeding would reactivate
+the alarm. Omit `--dry-run` to apply against the state at execution time.
+
 Seed ratios must be finite and between 0 and 1. For `gt`/`gte`, warning must
 be at most critical (defaults: 0.8/0.9). For `lt`/`lte`, warning must be at
 least critical, for example `--operator lte --warning-threshold 0.2

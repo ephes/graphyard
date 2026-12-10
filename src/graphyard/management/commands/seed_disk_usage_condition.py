@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 from sqlite3 import SQLITE_CONSTRAINT_UNIQUE
 
@@ -78,6 +79,11 @@ class Command(BaseCommand):
     help = "Create or update a host.filesystem_used_ratio condition for disk usage alerting"
 
     def add_arguments(self, parser) -> None:
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Preview changes on the write database without saving them",
+        )
         parser.add_argument(
             "--host", required=True, help="Host id (for subject and host filter)"
         )
@@ -216,6 +222,9 @@ class Command(BaseCommand):
 
         try:
             using = router.db_for_write(ConditionDefinition)
+            if options["dry_run"]:
+                self._preview(condition_name, defaults, using)
+                return
             condition, created = _seed_condition(condition_name, defaults, using)
         except (ValidationError, DatabaseError) as err:
             raise CommandError(str(err)) from err
@@ -231,3 +240,23 @@ class Command(BaseCommand):
             f"{stale_after_seconds if stale_after_seconds is not None else 'default'}"
         )
         self.stdout.write(f"alert_when_stale={'false' if intermittent else 'true'}")
+
+    def _preview(self, name: str, defaults: dict[str, object], using: str) -> None:
+        condition = ConditionDefinition.objects.using(using).filter(name=name).first()
+        before = {}
+        state = "new"
+        if condition is None:
+            condition = ConditionDefinition(name=name)
+        else:
+            before = {field: getattr(condition, field) for field in defaults}
+            state = "identical"
+        _apply_definition(condition, defaults)
+        changes = []
+        for field, old in before.items():
+            new = getattr(condition, field)
+            if old != new:
+                state = "changed"
+                changes.append(f"{field}: {json.dumps(old)} -> {json.dumps(new)}")
+        self.stdout.write(f"Dry run: {state} condition {json.dumps(name)}")
+        for change in changes:
+            self.stdout.write(change)

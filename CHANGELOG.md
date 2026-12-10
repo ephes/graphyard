@@ -6,6 +6,9 @@
   no enabled condition matches, including IDs outside the signed 64-bit
   integer range. A full scan with no enabled conditions still exits 0.
 
+- `seed_disk_usage_condition --dry-run` previews creation and field changes,
+  including reactivation of a paused disk alarm, without writing the definition.
+
 - Room Climate now links back to Graphyard Overview. Returning from Room Climate
   or HTTP Page Probes preserves the selected time range.
 - `apply_metric_collection_specs --dry-run` previews a reconciliation, with

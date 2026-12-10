@@ -225,12 +225,14 @@ def test_seed_disk_usage_condition_allows_host_only_scope_without_mountpoint():
     assert condition.tags_filter == {}
 
 
-def test_seed_disk_usage_condition_rejects_invalid_thresholds():
+@pytest.mark.parametrize("extra_args", [[], ["--dry-run"]])
+def test_seed_disk_usage_condition_rejects_invalid_thresholds(extra_args):
     with pytest.raises(CommandError, match="warning-threshold must be between 0 and 1"):
         call_command(
             "seed_disk_usage_condition",
             "--host",
             "macmini",
+            *extra_args,
             "--warning-threshold",
             "1.2",
         )
@@ -243,6 +245,7 @@ def test_seed_disk_usage_condition_rejects_invalid_thresholds():
             "seed_disk_usage_condition",
             "--host",
             "macmini",
+            *extra_args,
             "--warning-threshold",
             "0.95",
             "--critical-threshold",
@@ -429,3 +432,41 @@ def test_seed_rolls_back_save_failure(existing, monkeypatch):
         call_command("seed_disk_usage_condition", host="changed", name="fixture")
     assert saves
     assert list(ConditionDefinition.objects.values()) == before
+
+
+@pytest.mark.django_db(databases=["spec_writer"])
+@pytest.mark.parametrize("state", ["new", "changed", "identical"])
+def test_dry_run_reads_writer_and_reports_only_planned_changes(state, monkeypatch):
+    class SplitRouter:
+        def db_for_write(self, model, **hints):
+            return "spec_writer"
+
+        def db_for_read(self, model, **hints):
+            return "secondary"
+
+    monkeypatch.setattr(router, "routers", [SplitRouter()])
+    command = "seed_disk_usage_condition"
+    options = {"host": "fixture", "mountpoint": "/data", "warning_threshold": 0.85}
+    if state != "new":
+        call_command(command, **options)
+    if state == "changed":
+        ConditionDefinition.objects.using("spec_writer").update(
+            enabled=False, tags_filter={"mountpoint": "/"}, warning_threshold=0.8
+        )
+
+    output = StringIO()
+    with CaptureQueriesContext(connections["spec_writer"]) as queries:
+        call_command(command, "--dry-run", **options, stdout=output)
+
+    assert len(queries) == 1
+    assert queries[0]["sql"].startswith("SELECT")
+    expected = [f'Dry run: {state} condition "Host filesystem usage (fixture /data)"']
+    if state == "changed":
+        expected.extend(
+            [
+                "enabled: false -> true",
+                'tags_filter: {"mountpoint": "/"} -> {"mountpoint": "/data"}',
+                "warning_threshold: 0.8 -> 0.85",
+            ]
+        )
+    assert output.getvalue().splitlines() == expected
