@@ -569,6 +569,10 @@ def test_command_plan_preserves_file_journal_mode(tmp_path, settings):
             seed.executescript("\n".join(original.connection.iterdump()))
             assert seed.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
         call_command("refresh_inventory_releases", file=policy, plan=True)
+        settings.GRAPHYARD_SQLITE_BUSY_TIMEOUT_MS = 125
+        with releases._plan_connection("default"), connection.cursor() as cursor:
+            cursor.execute("PRAGMA busy_timeout")
+            assert cursor.fetchone() == (125,)
     finally:
         connections["default"] = original
         db.close()

@@ -576,7 +576,9 @@ just manage refresh_inventory_releases --file /etc/graphyard/inventory-releases.
 `--check` validates the file alone. `--plan` also reads the current database
 and lists changed source IDs, including which cached evidence the refresh will
 clear. Both previews skip lookups and leave the cache, generation and refresh
-lock untouched. The last command applies the file and checks due sources. Another
+lock untouched. On a WAL database, SQLite may create its usual `-wal` and
+`-shm` companion files when opening a reader. The last command applies the
+registry file and checks due sources. Another
 refresh or file edit between preview and execution can change the outcome.
 
 `--force` bypasses the cache age for an operator acceptance check. Removed sources

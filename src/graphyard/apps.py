@@ -14,9 +14,7 @@ _VALID_SYNCHRONOUS_MODES = {"OFF", "NORMAL", "FULL", "EXTRA"}
 
 def _configure_sqlite_connection(sender, connection, **kwargs) -> None:  # noqa: ANN001
     del sender, kwargs
-    if connection.vendor != "sqlite" or connection.settings_dict.get(
-        "GRAPHYARD_READ_ONLY"
-    ):
+    if connection.vendor != "sqlite":
         return
 
     busy_timeout_ms = int(max(0, settings.GRAPHYARD_SQLITE_BUSY_TIMEOUT_MS))
@@ -39,6 +37,8 @@ def _configure_sqlite_connection(sender, connection, **kwargs) -> None:  # noqa:
     try:
         with connection.cursor() as cursor:
             cursor.execute(f"PRAGMA busy_timeout = {busy_timeout_ms}")
+            if connection.settings_dict.get("GRAPHYARD_READ_ONLY"):
+                return
             cursor.execute(f"PRAGMA journal_mode = {journal_mode}")
             result = cursor.fetchone()
             cursor.execute(f"PRAGMA synchronous = {synchronous_mode}")
