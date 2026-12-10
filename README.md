@@ -131,7 +131,7 @@ If `influxd` is missing on macOS:
 brew install influxdb
 ```
 
-On a fresh local InfluxDB 2 setup, complete one-time setup and copy the created token/org/bucket into `src/django/.env`.
+On a fresh local InfluxDB 2 setup, complete one-time setup and copy the created token/org/bucket into `src/django/.env`. Grafana uses separate v1-compatible read credentials, a database-to-bucket mapping and a Flux read token; follow the [local v2 bootstrap and authenticated smoke test](docs/influx_grafana.md#local-influxdb-2-bootstrap) before expecting dashboard data.
 With local `influxdb3` started by Procfile (`--without-auth`), the defaults in `.env.example` are sufficient for development.
 `INFLUX_API_MODE=auto` (default) lets Graphyard query with Flux for InfluxDB 2 and automatically switch to SQL for InfluxDB 3 when needed in development.
 For production, prefer `INFLUX_API_MODE=v2` to keep query behavior pinned to the current InfluxDB v2 baseline.
@@ -159,6 +159,23 @@ For Grafana in the Procfile stack:
   - folder `device-network` with dashboard titles `FRITZ!Box 7590 AX` and `USW Pro XG 8 PoE`
   - folder `service-http` with dashboard title `Graphyard HTTP Page Probes`
 - first run may take longer because Docker pulls the image
+
+The local launcher (`scripts/dev_grafana.py`) reserves the fixed Docker name
+`graphyard-grafana`. Docker refuses any existing container with that name,
+including one from this checkout or another one; startup never stops or
+removes it. The name conflict diagnostic includes the existing container ID.
+Inspect it with `docker inspect graphyard-grafana` and stop it only after
+confirming ownership. A container started here uses `--rm` and is removed when
+stopped; `.dev/grafana` persists. For a stopped container left by an older
+launcher, remove that specific ID manually after inspection. Two checkouts
+cannot run this fixed-name/port stack concurrently: stop your own stack before
+starting another. Use a separately configured Grafana for parallel stacks.
+
+The launcher passes Grafana's InfluxQL login as `dev` / `graphyard-dev` (the
+former `dev` password is too short for InfluxDB 2; change an existing one with
+`influx v1 auth set-password --username dev --password graphyard-dev`) and
+`GRAPHYARD_INFLUX_FLUX_TOKEN` by name only, so the token value never appears in
+the `docker run` command line.
 
 ## Ingest Token Workflow (Manual Rotation)
 

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Local Grafana (`just dev`) starts through `scripts/dev_grafana.py` instead of
+  a Procfile one-liner that ran `docker rm -f graphyard-grafana` first and so
+  also removed a container of that name from another checkout. An existing
+  container now makes Docker refuse the name; the launcher keeps the loopback
+  port, `--rm` and the persistent `.dev/grafana`. It passes
+  `GRAPHYARD_INFLUX_FLUX_TOKEN` by name only, so the token value never appears
+  in argv. The local InfluxQL password changes from `dev`, which InfluxDB 2's
+  v1 auth refuses as too short, to `graphyard-dev`: an existing local
+  authorization needs `influx v1 auth set-password --username dev --password
+  graphyard-dev`. `docs/influx_grafana.md` documents the local InfluxDB 2
+  bootstrap (DBRP mapping, v1 read login, Flux read token, authenticated smoke
+  test). Ported from the branch `fix/local-grafana-bootstrap`.
+- Docs: the retention enforcement, the Grafana reconcile after a restore and
+  the Rust agent selection now point at the ops-deploy service
+  `services/graphyard` instead of the retired Ansible roles and playbooks.
+
 - Security audit L1 and L2 (2026-11-17). The collection spec change page
   no longer fails with HTTP 500 for a staff account that only has the view
   permission. Such an account sees the config with known secret keys masked as
