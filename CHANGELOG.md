@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `report_ingest_token_hosts` suggests a scope only when every observed host
+  can be passed to `create_ingest_token` as one exact entry.
+
 - `apply_metric_collection_specs` rejects unknown fields on a definition during
   preview and apply. A misspelling such as `enabeld` now stops the whole file
   before any changes. Omitting `enabled` still defaults to `true`.
