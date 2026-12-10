@@ -125,10 +125,14 @@ Defined processes:
 - `influxdb` (local `influxd` or `influxdb3`, data under `.dev/`)
 - `grafana` (Docker container on `127.0.0.1:3000`, data under `.dev/grafana`)
 
-If `influxd` is missing on macOS:
+If `influxd` (InfluxDB 2, needed for the provisioned Grafana dashboards) is
+missing on macOS, install the keg-only v2 server and CLI and put the server
+first on `PATH` in the shell that runs `just dev`
+(Homebrew's plain `influxdb` formula is InfluxDB 3, `influxdb3`):
 
 ```bash
-brew install influxdb
+brew install influxdb@2 influxdb-cli
+export PATH="$(brew --prefix influxdb@2)/bin:$PATH"
 ```
 
 On a fresh local InfluxDB 2 setup, complete one-time setup and copy the created token/org/bucket into `src/django/.env`. Grafana uses separate v1-compatible read credentials, a database-to-bucket mapping and a Flux read token; follow the [local v2 bootstrap and authenticated smoke test](docs/influx_grafana.md#local-influxdb-2-bootstrap) before expecting dashboard data.

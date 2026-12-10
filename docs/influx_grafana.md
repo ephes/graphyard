@@ -156,6 +156,22 @@ one local stack at a time across checkouts. See README for cleanup details.
 
 ### Local InfluxDB 2 bootstrap
 
+InfluxDB 2 provides `influxd`. On macOS, Homebrew's `influxdb` formula is
+InfluxDB 3 (`influxdb3`); install the keg-only v2 server and the v2 CLI and
+put the server first on `PATH` in every shell that starts the stack:
+
+```bash
+brew install influxdb@2 influxdb-cli
+export PATH="$(brew --prefix influxdb@2)/bin:$PATH"
+```
+
+The Procfile starts `influxd` with its default listener `:8086` on all
+interfaces (the Grafana container reaches it through `host-gateway`). The
+Grafana credentials below are published in this repository, so create them
+only on a machine where other hosts cannot reach port 8086: block incoming
+connections to it in the host firewall (on macOS the application firewall
+for `influxd`) or stay off untrusted networks.
+
 Run these steps only against a local development instance. Start just InfluxDB
 first with `uvx honcho start influxdb` from the repo root (the Procfile prefers
 `influxd` when both v2 and v3 are installed). Complete one-time setup at
@@ -187,9 +203,9 @@ In a terminal, export the setup token as `INFLUX_TOKEN` (do not commit it), then
 ```bash
 export INFLUX_HOST=http://127.0.0.1:8086
 export INFLUX_ORG=graphyard
-influx bucket list --name graphyard
-# Set this to the ID (not the name) in the preceding output:
-export GRAPHYARD_BUCKET_ID=<graphyard-bucket-id>
+GRAPHYARD_BUCKET_ID="$(influx bucket list --name graphyard --json \
+  | uv run python -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')" \
+  && test -n "$GRAPHYARD_BUCKET_ID" && export GRAPHYARD_BUCKET_ID
 influx v1 dbrp create --db graphyard --rp autogen \
   --bucket-id "$GRAPHYARD_BUCKET_ID" --default
 influx v1 auth create --username dev --password graphyard-dev \
@@ -211,18 +227,22 @@ the v1 login. Create a local read-only token for the same bucket and export it
 in the shell that later runs `just dev`:
 
 ```bash
-export GRAPHYARD_INFLUX_FLUX_TOKEN="$(influx auth create \
+GRAPHYARD_INFLUX_FLUX_TOKEN="$(influx auth create \
   --description graphyard-local-grafana-flux \
   --read-bucket "$GRAPHYARD_BUCKET_ID" --json \
-  | uv run python -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+  | uv run python -c 'import json,sys; print(json.load(sys.stdin)["token"])')" \
+  && test -n "$GRAPHYARD_INFLUX_FLUX_TOKEN" && export GRAPHYARD_INFLUX_FLUX_TOKEN
 ```
 
 The launcher passes only the variable name to `docker run`
 (`-e GRAPHYARD_INFLUX_FLUX_TOKEN`); Docker copies the value from the
-environment, so the token never appears in the process list. Keep it out of
-the repository; to reuse it in a new shell, list it again with
-`influx auth list` or create a new one. Without the variable the Flux
-datasource exists but cannot query.
+environment, so the token never appears in the process list. The value is
+available only now: InfluxDB 2 can store tokens hashed, and then
+`influx auth list` cannot show it again. To use it in later shells, save it
+when you create it (password manager or an uncommitted file outside the
+repository); if it is lost, delete the authorization
+(`influx auth delete --id <id>` from `influx auth list`) and create a new one.
+Without the variable the Flux datasource exists but cannot query.
 
 Validate both identities before claiming dashboard readiness. From the repo root,
 write one synthetic point using Django's configured v2 writer (no application
@@ -250,8 +270,22 @@ curl --fail-with-body --silent --show-error --user dev:graphyard-dev \
   | uv run python -c 'import json,sys; r=json.load(sys.stdin)["results"]; assert all("error" not in x for x in r), r; assert r[0]["series"][0]["values"][0][1] == 1, r; print("InfluxQL read OK")'
 ```
 
-Require `InfluxQL read OK`: a 200 response alone can contain an InfluxQL error,
-and an empty series does not prove the writer works. A 401 means the read
+Then read the same point with the Flux token, as the Flux datasource does
+(`printf` is a shell builtin, so the token stays out of the process list):
+
+```bash
+printf 'header = "Authorization: Token %s"\n' "$GRAPHYARD_INFLUX_FLUX_TOKEN" \
+  | curl --fail-with-body --silent --show-error --config - \
+    --header 'Content-Type: application/vnd.flux' --header 'Accept: application/csv' \
+    --request POST 'http://127.0.0.1:8086/api/v2/query?org=graphyard' \
+    --data 'from(bucket: "graphyard") |> range(start: -5m) |> filter(fn: (r) => r._measurement == "graphyard_metrics" and r._field == "value" and r.metric == "local.bootstrap") |> last()' \
+  | grep -q 'local\.bootstrap' && echo "Flux read OK"
+```
+
+Require `InfluxQL read OK` and `Flux read OK`: a 200 response alone can contain
+an InfluxQL error, and an empty series does not prove the writer works. A
+missing `Flux read OK` with a working InfluxQL read points at an empty, wrong
+or non-exported `GRAPHYARD_INFLUX_FLUX_TOKEN`. A 401 means the read
 credentials are missing/wrong; a database/retention-policy error or missing data
 calls for checking the DBRP mapping and Django bucket/measurement.
 
@@ -259,8 +293,9 @@ Stop the standalone InfluxDB process and run `just dev`. Grafana's provisioned
 URL is `http://graphyard-influxdb:8086`; Docker's `host-gateway` alias must reach
 the host InfluxDB listener. If the preceding host query succeeds but Grafana
 cannot connect, check that container-to-host path and listener/firewall settings.
-In Grafana Explore, select `Graphyard InfluxDB` and run the same synthetic SELECT
-to validate the container path. Real dashboard panels additionally need the
+In Grafana Explore, select `Graphyard InfluxDB` and run the same synthetic SELECT,
+then `Graphyard InfluxDB (Flux)` with the Flux query above, to validate the
+container path for both datasources. Real dashboard panels additionally need the
 corresponding collector metrics and tags; the smoke point does not populate them.
 
 ### Local InfluxDB 3 path
