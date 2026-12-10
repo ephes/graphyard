@@ -187,10 +187,11 @@ scout rounds 87 to 99, `agent-rs-v0.3.0` rounds 79 to 85,
 `agent-rs-v0.2.0` added `evaluate-conditions`);
 their sha256 values are listed in `agent-rs/README.md`
 ("Published releases").
-The ops-library role `graphyard_deploy` and the ops-deploy pyinfra service
-install a pinned release under `/opt/graphyard-agent/<version>/` and select
-it with the variable `graphyard_agent_impl` (`python` | `rust`), which adds
-or removes the drop-in
+The ops-deploy pyinfra service `services/graphyard` (which replaced the
+ops-library role `graphyard_deploy`) installs a pinned release under
+`/opt/graphyard-agent/<version>/` and selects it with the field
+`GraphyardConfig.agent_impl` (`python` | `rust`; ops-control sets it from the
+host variable `graphyard_agent_impl`), which adds or removes the drop-in
 `/etc/systemd/system/graphyard-agent.service.d/agent-impl.conf`. The base
 unit (environment, working directory, user, restart policy) is the same for
 both implementations. Rollback is `graphyard_agent_impl: python` and a
