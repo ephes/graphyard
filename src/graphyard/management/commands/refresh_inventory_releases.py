@@ -7,7 +7,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from graphyard.inventory_releases import definitions, refresh
+from graphyard.inventory_releases import definitions, plan_registry, refresh
 
 
 class Command(BaseCommand):
@@ -15,7 +15,15 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--file", required=True, type=Path)
-        parser.add_argument("--check", action="store_true")
+        modes = parser.add_mutually_exclusive_group()
+        modes.add_argument(
+            "--check", action="store_true", help="Validate the registry file."
+        )
+        modes.add_argument(
+            "--plan",
+            action="store_true",
+            help="Preview source changes against the local database.",
+        )
         parser.add_argument("--force", action="store_true")
 
     def handle(self, *args, **options):
@@ -24,11 +32,25 @@ class Command(BaseCommand):
             if len(raw) > 1024 * 1024:
                 raise ValueError("Registry too large")
             data = json.loads(raw)
-            definitions(data)
+            registry = definitions(data)
         except (OSError, ValueError, TypeError) as exc:
             raise CommandError("Invalid release registry") from exc
         if options["check"]:
             self.stdout.write("Release registry valid; no requests or database changes")
+            return
+        if options["plan"]:
+            changes = plan_registry(registry)
+            if not changes:
+                self.stdout.write("No release source changes")
+            for key, change in changes:
+                effect = ""
+                if change in ("changed", "reactivated"):
+                    effect = (
+                        " (reset cached version, check times and error before lookup)"
+                    )
+                elif change == "removed":
+                    effect = " (disable source and retain cached evidence)"
+                self.stdout.write(f"{change} {key}{effect}")
             return
         fd = os.open(
             settings.BASE_DIR / ".inventory-releases.lock",

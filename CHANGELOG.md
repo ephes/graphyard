@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `refresh_inventory_releases --plan` previews new, changed, reactivated
+  and removed sources by ID and identifies cached evidence that will be reset.
+
 - `report_ingest_token_hosts` suggests a scope only when every observed host
   can be passed to `create_ingest_token` as one exact entry.
 

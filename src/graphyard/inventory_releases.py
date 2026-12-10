@@ -12,7 +12,7 @@ from time import monotonic
 
 import httpx
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 from packaging.version import Version
 
@@ -233,6 +233,30 @@ class RefreshResult:
         return self.skipped == 0 and not self.superseded
 
 
+def _existing_source_change(row, definition):
+    if not row.enabled:
+        return "reactivated"
+    if row.definition != definition:
+        return "changed"
+    return None
+
+
+def plan_registry(registry):
+    rows = InventoryRelease.objects.filter(
+        Q(enabled=True) | Q(source_id__in=registry)
+    ).only("source_id", "enabled", "definition")
+    changes = dict.fromkeys(registry, "new")
+    for row in rows:
+        key = row.source_id
+        if key not in registry:
+            changes[key] = "removed"
+        elif change := _existing_source_change(row, registry[key]):
+            changes[key] = change
+        else:
+            del changes[key]
+    return sorted(changes.items())
+
+
 def refresh(data, force=False):
     deadline = monotonic() + REFRESH_BUDGET_SECONDS
     registry = definitions(data)  # Validate completely before changing cache policy.
@@ -260,7 +284,7 @@ def refresh(data, force=False):
             attempts[key] = None
             if created:
                 continue
-            if not row.enabled or row.definition != definition:
+            if _existing_source_change(row, definition):
                 # Evidence belongs to an unchanged, continuously enabled definition.
                 InventoryRelease.objects.filter(pk=key).update(
                     definition=definition,

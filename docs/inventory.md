@@ -564,7 +564,21 @@ index age. No Debian epoch/revision is compared to a GitHub semantic version.
 A weekly systemd oneshot can run as the existing Graphyard account. It needs only
 public HTTPS access and its existing database rights, no producer access. Refreshes
 are serialized by a private `.inventory-releases.lock` next to the Django database;
-rsync must exclude that lock from both deletion and replacement. `--check` validates without DB/network/lock writes;
+rsync must exclude that lock from both deletion and replacement. To review a registry
+edit on the Graphyard host, run the following in order:
+
+```sh
+just manage refresh_inventory_releases --file /etc/graphyard/inventory-releases.json --check
+just manage refresh_inventory_releases --file /etc/graphyard/inventory-releases.json --plan
+just manage refresh_inventory_releases --file /etc/graphyard/inventory-releases.json
+```
+
+`--check` validates the file alone. `--plan` also reads the current database
+and lists changed source IDs, including which cached evidence the refresh will
+clear. Both previews skip lookups and leave the cache, generation and refresh
+lock untouched. The last command applies the file and checks due sources. Another
+refresh or file edit between preview and execution can change the outcome.
+
 `--force` bypasses the cache age for an operator acceptance check. Removed sources
 are disabled on the next valid refresh; invalid configuration changes nothing.
 Registry generations alone order publication, including forced refreshes after

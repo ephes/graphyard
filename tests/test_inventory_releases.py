@@ -547,6 +547,51 @@ def test_command_check_is_read_only_and_lock_prevents_parallel_refresh(
     refresh.assert_called_once()
 
 
+def test_command_plan_matches_registry_refresh(tmp_path, settings, monkeypatch, capsys):
+    settings.BASE_DIR = tmp_path
+    a, b, c, d, e = (definition(project=name) for name in "abcde")
+    fetch = Mock(return_value="1.0")
+    monkeypatch.setattr(releases, "fetch", fetch)
+    assert releases.refresh([a, b, d, e]).complete
+    assert releases.refresh([a, b, e]).complete  # d retains evidence while disabled.
+    replacement = {**b, "targets": [{"kind": "python", "name": "replacement"}]}
+    policy = tmp_path / "sources.json"
+    policy.write_text(json.dumps([replacement, c, d, e]))
+    generation = releases.InventoryReleaseRegistry.objects.get(pk=1).generation
+    before = list(InventoryRelease.objects.order_by("pk").values())
+    fetch.reset_mock()
+
+    call_command("refresh_inventory_releases", file=policy, plan=True)
+    assert capsys.readouterr().out.splitlines() == [
+        "removed pypi:a (disable source and retain cached evidence)",
+        "changed pypi:b (reset cached version, check times and error before lookup)",
+        "new pypi:c",
+        "reactivated pypi:d (reset cached version, check times and error before lookup)",
+    ]
+    assert list(InventoryRelease.objects.order_by("pk").values()) == before
+    assert releases.InventoryReleaseRegistry.objects.get(pk=1).generation == generation
+    assert not (tmp_path / ".inventory-releases.lock").exists()
+    fetch.assert_not_called()
+
+    def lookup(client, source, **kwargs):
+        row = InventoryRelease.objects.get(pk="pypi:" + source["project"])
+        assert row.enabled and row.definition == source
+        assert (row.version, row.checked_at, row.attempted_at) == ("", None, None)
+        return "2.0"
+
+    fetch.side_effect = lookup
+    call_command("refresh_inventory_releases", file=policy)
+    assert sorted(call.args[1]["project"] for call in fetch.call_args_list) == list(
+        "bcd"
+    )
+    assert list(
+        InventoryRelease.objects.order_by("pk").values_list("enabled", "version")
+    ) == [(False, "1.0"), (True, "2.0"), (True, "2.0"), (True, "2.0"), (True, "1.0")]
+    capsys.readouterr()
+    call_command("refresh_inventory_releases", file=policy, plan=True)
+    assert capsys.readouterr().out.strip() == "No release source changes"
+
+
 def test_weekly_run_refreshes_despite_prior_request_duration_and_jitter(monkeypatch):
     row = cache()
     row.checked_at = timezone.now() - timedelta(days=7) + timedelta(hours=1, minutes=10)
