@@ -35,6 +35,28 @@ _SECRET_CONFIG_KEYS = {
 }
 
 
+def _redact_url_credentials(value: str, mask: str) -> str:
+    """Mask a URL string whole: userinfo, path and query may all hold secrets.
+
+    Parsing is not trusted here (an unescaped ``/`` or ``=`` in a credential
+    shifts the parts), so any value that looks like a URL is hidden entirely.
+    """
+    folded = value.strip().lower()
+    if "://" in folded or folded.startswith(("http:", "https:")):
+        return mask
+    return value
+
+
+def _redact_urls(value: Any, mask: str) -> Any:
+    if isinstance(value, str):
+        return _redact_url_credentials(value, mask)
+    if isinstance(value, dict):
+        return {key: _redact_urls(item, mask) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_urls(item, mask) for item in value]
+    return value
+
+
 class DefinitionAdminForm(ModelForm):
     """Signed, row-bound definition revision; never save runner-owned fields."""
 
@@ -132,16 +154,19 @@ class MetricCollectionSpecAdminForm(DefinitionAdminForm):
         ):
             self._existing_config = copy.deepcopy(self.instance.config)
             self.initial["config"] = self._redact_config(self.instance.config)
-            self.fields["config"].help_text = (
-                "Sensitive keys are masked as ******** in existing specs. "
-                "Leave masked values unchanged to keep existing secrets."
-            )
+            # A view-only change page builds the form without editable fields.
+            if "config" in self.fields:
+                self.fields["config"].help_text = (
+                    "Sensitive keys are masked as ******** in existing specs. "
+                    "Leave masked values unchanged to keep existing secrets."
+                )
 
     @classmethod
     def _redact_config(cls, config: dict[str, Any]) -> dict[str, Any]:
         redacted: dict[str, Any] = copy.deepcopy(config)
         for key in _SECRET_CONFIG_KEYS:
-            if key in redacted and redacted[key]:
+            # Collectors stringify non-string secrets (``0`` becomes "0").
+            if redacted.get(key) not in (None, ""):
                 redacted[key] = cls.REDACTED
         return redacted
 
@@ -396,6 +421,43 @@ class MetricCollectionSpecAdmin(DefinitionAdmin):
     )
     search_fields = ("name", "spec_type")
     list_filter = ("enabled", "spec_type", "last_status")
+
+    def _view_only(self, request: Any, obj: Any) -> bool:
+        return obj is not None and not self.has_change_permission(request, obj)
+
+    def get_fields(self, request: Any, obj: Any = None) -> list[str]:
+        fields = list(super().get_fields(request, obj))
+        if not self._view_only(request, obj):
+            return fields
+        # Django renders a view-only page from raw model values, so never
+        # list ``config`` itself there: show the masked copy instead.
+        shown: list[str] = []
+        for name in fields:
+            name = "config_redacted" if name == "config" else name
+            if name != "definition_revision" and name not in shown:
+                shown.append(name)
+        return shown
+
+    def get_readonly_fields(self, request: Any, obj: Any = None) -> Any:
+        readonly = super().get_readonly_fields(request, obj)
+        if self._view_only(request, obj):
+            return (*readonly, "config_redacted")
+        return readonly
+
+    @admin.display(description="Config")
+    def config_redacted(self, obj: MetricCollectionSpec) -> str:
+        config = obj.config
+        if not isinstance(config, dict):
+            # Fail closed: only the known dict layout has known secret keys.
+            return MetricCollectionSpecAdminForm.REDACTED
+        mask = MetricCollectionSpecAdminForm.REDACTED
+        # View-only staff also must not read credentials embedded in URLs
+        # (userinfo, query tokens), which editors see and keep on save.
+        redacted = _redact_urls(
+            MetricCollectionSpecAdminForm._redact_config(config), mask
+        )
+        # ASCII escapes keep lone surrogates from failing the UTF-8 response.
+        return json.dumps(redacted, sort_keys=True)
 
 
 @admin.register(PipelineHeartbeat)

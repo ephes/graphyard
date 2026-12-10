@@ -872,6 +872,16 @@ and legacy fallbacks. A service name longer than 64 characters needs an explicit
 `source_system` within its limit, since the default uses the service name.
 Other metric/dimension strings, tag keys and stringified tag values are limited
 to 256 characters.
+Tag keys that InfluxDB reserves or cannot store are rejected with `400`: an empty
+key, `time`, and any key starting with `_` (such as `_field` or `_measurement`).
+Written as-is, a `time` or `_` key could fail the whole InfluxDB batch, which
+turns the `metric_ingest` heartbeat CRITICAL and answers `503`, and the client
+library silently dropped an empty key with its value. As a parse rejection each
+of them sets the heartbeat to WARNING like any other malformed payload. The check
+matches exact, case-sensitive keys (`Time` and `field_` stay ordinary tags) and
+applies only to `POST /v1/metrics`; collection specs (the Rust agent, or the
+Python executor on a rollback) write their configured tags through the shared
+writer as before.
 An invalid point reports its index and rejects the whole request before writes.
 
 Malformed bodies get the same bounded rejection instead of a server error: a body that is not valid
@@ -889,6 +899,13 @@ mark a subject as seen.
 Security note: metric collection `config` values are stored in SQLite and may contain secrets
 (for example `access_token`, `bearer_token`, `basic_password`). Django admin masks known secret
 keys for existing specs, but secrets are still plaintext at rest in the DB for MVP.
+A staff account with only the view permission for collection specs sees the same
+masked copy as a read-only "Config" row; a config that is not a JSON object is
+shown as `********` as a whole. Every known secret key with a value other than
+`null` or an empty string is masked, including numbers such as `0`. In that
+read-only row, every URL value anywhere in the config (any string containing
+`://` or starting with `http:`/`https:`) is shown as `********` in full, since
+userinfo, path and query can all carry credentials.
 
 ### Registry bookkeeping for metric batches
 

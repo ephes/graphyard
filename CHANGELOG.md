@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Security audit L1 and L2 (2026-11-17). The collection spec change page
+  no longer fails with HTTP 500 for a staff account that only has the view
+  permission. Such an account sees the config with known secret keys masked as
+  `********` (non-object configs fully masked), never the raw JSON Django
+  would otherwise render for read-only fields; URL values are masked there in
+  full, since userinfo, path and query can all carry credentials. Masking now also covers
+  non-empty falsy secret values such as a numeric `basic_password` of `0`,
+  which collectors send as `"0"` (also on the editable form).
+  `POST /v1/metrics` now rejects a tag key that is empty, equals `time` or
+  starts with `_` (for example `_field`) with `400` and a WARNING parse
+  rejection on the `metric_ingest` heartbeat. Before, a `time` or `_` key
+  reached the InfluxDB line protocol unchanged and could fail the batch write,
+  set the heartbeat CRITICAL and answer `503`; the client library dropped an
+  empty key and its value before serialization. Only the web ingest parser changes; the shared writer and the Rust
+  agent are untouched.
+
 - Security updates of the locked dependencies. Rust agent (`agent-rs/Cargo.lock`):
   `serde_json` 1.0.154 to 1.0.157 (RUSTSEC-2026-0649, -0650 and -0659) and
   `rustix` 1.1.5 to 1.1.6 (RUSTSEC-2026-0486); no other lock entry changes.
