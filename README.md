@@ -370,8 +370,11 @@ The report is read-only. Both the host-scope and binding audits accept
 database reads if that range is exceeded or the cutoff falls outside the
 supported datetime range.
 Per enabled token (`--include-disabled` adds revoked ones) it lists the
-host identifiers written in the period, marks those outside the token's current scope, and prints a
-matching `--host-scope` value. For a token with more than 64 identifiers it prints no suggestion,
+host identifiers written in the period, marks those outside the token's current scope, and suggests a
+`--host-scope` value only when the issuance CLI can read every identifier as
+one exact entry. Case is normalized and repeated entries are folded as on issuance.
+A comma, whitespace, wildcard or other unsupported character in any identifier
+withholds the entire suggestion. All observations remain visible. For a token with more than 64 identifiers it prints no suggestion,
 because a scope holds at most 64 entries: choose prefixes (for example `web-*`) or split the token.
 The report validates and canonicalizes the current scope once per token and
 reuses that matcher for each identifier. A damaged stored scope is labeled
@@ -406,12 +409,7 @@ The default host-scope report reads enabled tokens only; `--include-disabled`
 uses the same limits. Disabled/retired attribution retains its semantics.
 
 Reports display stored C0/DEL/C1 controls as visible `\xNN` escapes; database
-identities remain unchanged. Suggested `--host-scope` operands use POSIX shell
-quoting for printable identifiers and Bash/zsh ANSI-C quoting for controls,
-including trailing newlines. Use Bash/zsh for those exceptional suggestions.
-NUL cannot be represented in a shell argument, so such identifiers get no CLI
-suggestion. Escaping/quoting makes the evidence readable and keeps operands
-literal; it does not validate a proposed scope or replace owner review.
+identities remain unchanged.
 
 The scope does not limit metric names or `service` tags, and it does not apply to the
 inventory API, which has its own per-host credentials.

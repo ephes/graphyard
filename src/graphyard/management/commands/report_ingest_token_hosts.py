@@ -1,15 +1,32 @@
 from __future__ import annotations
 
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand
 
 from graphyard.models import IngestToken
 from graphyard.token_reports import (
     open_token_usage_batches,
     report_cutoff,
-    shell_operand,
     terminal_text,
 )
-from graphyard.token_scope import MAX_HOST_SCOPE_ENTRIES, admit_host_scope
+from graphyard.token_scope import (
+    MAX_HOST_SCOPE_ENTRIES,
+    admit_host_scope,
+    parse_host_scope_text,
+)
+
+
+def exact_scope_operand(hosts: list[str]) -> str | None:
+    try:
+        entries = parse_host_scope_text(",".join(hosts))
+    except ValidationError:
+        return None
+    # The CLI lowercases and de-duplicates. Each observed identity must
+    # otherwise survive as one literal entry, including at the list edges.
+    expected = list(dict.fromkeys(host.lower() for host in hosts))
+    if entries != expected or any(entry.endswith("*") for entry in entries):
+        return None
+    return ",".join(entries)
 
 
 class Command(BaseCommand):
@@ -76,12 +93,12 @@ class Command(BaseCommand):
                         "(for example 'web-*') or split the token"
                     )
                 else:
-                    operand = shell_operand(
-                        ",".join(usage["host_id"] for usage in usages)
+                    operand = exact_scope_operand(
+                        [usage["host_id"] for usage in usages]
                     )
                     if operand is None:
                         self.stdout.write(
-                            "  no suggestion: NUL cannot be a shell argument"
+                            "  no suggestion: some identifiers cannot be represented as exact host scope entries"
                         )
                     else:
                         self.stdout.write("  suggested --host-scope " + operand)

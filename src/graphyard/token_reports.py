@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from itertools import islice
 import json
-import shlex
 from tempfile import TemporaryFile
 
 from django.core.management.base import CommandError
@@ -91,16 +90,3 @@ def terminal_text(value):
         f"\\x{ord(char):02x}" if ord(char) < 32 or 127 <= ord(char) <= 159 else char
         for char in str(value)
     )
-
-
-def shell_operand(value):
-    """One literal operand: POSIX quoting, or Bash/zsh ANSI-C for controls.
-
-    ANSI-C octal UTF-8 bytes preserve even trailing newlines without exposing
-    terminal controls. NUL has no shell-argument representation.
-    """
-    if "\0" in value:
-        return None
-    if terminal_text(value) == value:
-        return shlex.quote(value)
-    return "$'" + "".join(f"\\{byte:03o}" for byte in value.encode("utf-8")) + "'"
