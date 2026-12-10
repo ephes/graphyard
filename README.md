@@ -1010,10 +1010,11 @@ may exceed the configured lookback window: the query still expands to include
 the breach interval plus its carry-forward anchor. The one-week ceiling bounds
 these two configured intervals; the existing staleness allowance is unchanged.
 
-Run evaluator once:
+Run all enabled conditions once, or check one condition by ID:
 
 ```bash
 just manage evaluate_conditions
+just manage evaluate_conditions --condition-id 7
 ```
 
 The Python evaluator reads enabled definitions from the writer database in
@@ -1024,11 +1025,12 @@ same run. Publication still checks the captured definition and attempt timestamp
 The Rust evaluator also processes conditions in primary key order.
 
 The command evaluates independent conditions even if one fails, then prints the
-summary. It exits with status 1 if any evaluation failed and 0 otherwise, so
-schedulers and operators can detect evaluation errors. A condition reporting
+summary. A full scan exits 1 if any evaluation failed and 0 otherwise, including
+when there are no enabled conditions. A condition reporting
 warning or critical after a successful evaluation is not a command failure.
-Use `--condition-id N` to check one enabled condition. Targeted runs report
-their own outcome and leave the global `condition_evaluator` heartbeat and
+With `--condition-id N`, a successful evaluation exits 0. A failed evaluation,
+a missing or disabled ID, or an integer outside 1 through 2⁶³−1 exits 1.
+Targeted runs report their own outcome and leave the global `condition_evaluator` heartbeat and
 its timestamps untouched. Only full scans update that heartbeat.
 
 Seed (or update) a practical host disk-usage condition:

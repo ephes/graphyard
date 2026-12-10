@@ -6,6 +6,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from graphyard.management.commands.evaluate_conditions import Command
+from graphyard.models import ConditionDefinition
 from graphyard.services import ConditionEvaluationRun
 
 
@@ -47,3 +48,42 @@ def test_evaluate_conditions_command_cli_exit_status(monkeypatch, failed, exit_c
         command.run_from_argv(["manage.py", "evaluate_conditions", "--no-color"])
         assert not stderr.getvalue()
     assert "completed" in stdout.getvalue()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "target",
+    ["active", "disabled", "unknown", "0", "-1", str(2**63), str(-(2**63) - 1)],
+)
+def test_targeted_cli_exit_status(monkeypatch, target):
+    active = ConditionDefinition.objects.create(name="active", metric_name="test")
+    disabled = ConditionDefinition.objects.create(
+        name="disabled", metric_name="test", enabled=False
+    )
+    ids = {"active": active.pk, "disabled": disabled.pk, "unknown": disabled.pk + 1}
+    condition_id = ids.get(target, target)
+    monkeypatch.setattr("graphyard.influx.query_condition_window", lambda *a, **k: [])
+    monkeypatch.setattr(Command, "check", lambda *args, **kwargs: None)
+    monkeypatch.setattr("django.db.connections.close_all", lambda: None)
+    stdout, stderr = StringIO(), StringIO()
+    command = Command(stdout=stdout, stderr=stderr, no_color=True)
+    argv = ["manage.py", "evaluate_conditions", "--condition-id", str(condition_id)]
+    if target == "active":
+        command.run_from_argv(argv)
+        assert stdout.getvalue().strip() == "Condition evaluation completed (1)."
+        assert not stderr.getvalue()
+    else:
+        with pytest.raises(SystemExit) as error:
+            command.run_from_argv(argv)
+        assert error.value.code == 1
+        assert (
+            stderr.getvalue().strip() == "CommandError: No matching enabled condition."
+        )
+        assert not stdout.getvalue()
+
+
+@pytest.mark.django_db
+def test_empty_full_scan_succeeds():
+    stdout = StringIO()
+    call_command("evaluate_conditions", stdout=stdout)
+    assert stdout.getvalue().strip() == "Condition evaluation completed (0)."

@@ -275,6 +275,21 @@ def test_targeted_evaluation_preserves_global_warning(db, monkeypatch):
     assert PipelineHeartbeat.objects.values().get(pk=heartbeat.pk) == before
 
 
+def test_targeted_miss_leaves_heartbeat_untouched(db):
+    condition = _condition()
+    condition.enabled = False
+    condition.save()
+    heartbeat = PipelineHeartbeat.objects.create(
+        name="condition_evaluator", status=StatusLevel.WARNING
+    )
+    before = PipelineHeartbeat.objects.values().get(pk=heartbeat.pk)
+
+    run = evaluate_conditions_once(condition_id=condition.pk)
+
+    assert (run.total, run.failed) == (0, 0)
+    assert PipelineHeartbeat.objects.values().get(pk=heartbeat.pk) == before
+
+
 def _series_sample(
     now: datetime,
     *,

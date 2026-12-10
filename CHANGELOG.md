@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Python `evaluate_conditions --condition-id N` command now exits 1 when
+  no enabled condition matches, including IDs outside the positive 64-bit
+  signed integer range. A full scan with no enabled conditions still exits 0.
+
 - Room Climate now links back to Graphyard Overview. Returning from Room Climate
   or HTTP Page Probes preserves the selected time range.
 - `apply_metric_collection_specs --dry-run` previews a reconciliation, with
