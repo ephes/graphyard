@@ -438,7 +438,14 @@ just manage apply_metric_collection_specs --file /etc/graphyard/metric-collectio
 ```
 
 The file may be either a JSON list of spec objects or an object with a
-`metric_collection_specs` list. Add `--prune` to delete existing rows whose
+`metric_collection_specs` list. Each definition requires `name` and `spec_type`.
+Optional fields are `enabled` (defaults to `true`), `interval_seconds` (defaults
+to 60) and `config` (defaults to an empty object and is validated by spec type).
+Any other field on the definition rejects the entire file before preview or apply
+queries the database. The error identifies the zero-based definition index and
+one-based field position in file order, without echoing the field name or value.
+
+Add `--prune` to delete existing rows whose
 `name` is omitted from the file:
 
 ```bash

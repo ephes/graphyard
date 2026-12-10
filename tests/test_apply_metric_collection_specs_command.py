@@ -24,7 +24,6 @@ def test_apply_metric_collection_specs_creates_specs_from_root_object(tmp_path):
             "metric_collection_specs": [
                 {
                     "name": "Home Assistant Environment Scan",
-                    "enabled": True,
                     "spec_type": MetricCollectionSpecType.HOME_ASSISTANT_ENV_SCAN,
                     "interval_seconds": 60,
                     "config": {
@@ -48,6 +47,35 @@ def test_apply_metric_collection_specs_creates_specs_from_root_object(tmp_path):
     assert spec.config["base_url"] == "http://macmini.local:10020"
     assert "created=1" in stdout.getvalue()
     assert "updated=0" in stdout.getvalue()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_unknown_definition_field_rejects_file_before_reconciliation(
+    tmp_path, django_assert_num_queries, dry_run
+):
+    probe = {
+        "spec_type": MetricCollectionSpecType.HTTP_PAGE_PROBE,
+        "config": {"url": "https://example.test/private-probe"},
+    }
+    spec_file = _write_specs_file(
+        tmp_path,
+        [
+            {"name": "First", **probe},
+            {"name": "Second", **probe, "enabeld": False},
+        ],
+    )
+    stdout = io.StringIO()
+    with django_assert_num_queries(0), pytest.raises(CommandError) as error:
+        call_command(
+            "apply_metric_collection_specs",
+            file=spec_file,
+            prune=True,
+            dry_run=dry_run,
+            stdout=stdout,
+        )
+    assert str(error.value) == "Spec at index 1 has an unknown field at member 4"
+    assert stdout.getvalue() == ""
 
 
 @pytest.mark.django_db

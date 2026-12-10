@@ -27,6 +27,7 @@ MAX_SPEC_FILE_SPECS = 1_000
 # Below the 999 bind parameters of SQLite before 3.32.
 SPEC_NAME_LOOKUP_BATCH = 500
 DEFINITION_FIELDS = ("enabled", "spec_type", "interval_seconds", "config")
+SPEC_FILE_FIELDS = frozenset(("name", *DEFINITION_FIELDS))
 APPLY_CONFLICT = "Spec application conflicted; retry the command"
 # Backslash and the line separators str.splitlines() honours.
 NAME_ESCAPES = re.compile("[\\\\\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
@@ -178,6 +179,12 @@ def _load_specs_file(path: Path) -> list[dict[str, Any]]:
     for idx, raw_spec in enumerate(raw_specs):
         if not isinstance(raw_spec, dict):
             raise CommandError(f"Spec at index {idx} must be an object")
+
+        for position, field in enumerate(raw_spec, start=1):
+            if field not in SPEC_FILE_FIELDS:
+                raise CommandError(
+                    f"Spec at index {idx} has an unknown field at member {position}"
+                )
 
         name = raw_spec.get("name")
         if not isinstance(name, str) or not name.strip():
