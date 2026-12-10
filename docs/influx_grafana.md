@@ -47,6 +47,10 @@ Graphyard includes Grafana provisioning:
   from `GRAPHYARD_INFLUX_FLUX_TOKEN`, which the ops deploy writes on the host)
 - dashboard folders are derived from `deploy/grafana/dashboards/` filesystem paths
 - default home dashboard: `Graphyard Overview` (uid `graphyard-home`)
+- The dashboard header links from Graphyard Overview to local detail dashboards
+  and their return links carry the selected time range (the plain links in the
+  Overview's Scope and Navigation text panel do not). Logyard Overview is
+  provisioned separately.
 - folder names are the directory names:
   - `overview`
   - `host-infrastructure`

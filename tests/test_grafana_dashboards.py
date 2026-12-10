@@ -39,6 +39,31 @@ def test_provisioned_grafana_dashboard_uids_are_unique() -> None:
         seen_uids[uid] = dashboard_path
 
 
+def test_overview_links_preserve_time_on_round_trip() -> None:
+    dashboards = {}
+    for path in DASHBOARD_PATHS:
+        dashboard = json.loads(path.read_text())
+        dashboards[dashboard["uid"]] = dashboard
+
+    links = dashboards["graphyard-home"]["links"]
+    assert links
+    for link in links:
+        url = link["url"]
+        assert link["type"] == "link" and url.startswith("/d/"), url
+        uid = url.split("/")[2]
+        assert link.get("keepTime") is True, f"Overview link to {uid} loses time range"
+        if uid == "logyard-home":
+            continue  # Logyard provisions its dashboard separately.
+
+        assert uid in dashboards, f"Missing provisioned dashboard UID: {uid}"
+        assert any(
+            back.get("type") == "link"
+            and back.get("url", "").split("/")[:3] == ["", "d", "graphyard-home"]
+            and back.get("keepTime") is True
+            for back in dashboards[uid].get("links", [])
+        ), f"{uid} needs a link to the overview that preserves the time range"
+
+
 @pytest.mark.parametrize(
     ("dashboard_name", "dashboard_title", "subject_id", "extra_metrics"),
     [

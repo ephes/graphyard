@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Room Climate now links back to Graphyard Overview. Returning from Room Climate
+  or HTTP Page Probes preserves the selected time range.
 - `apply_metric_collection_specs --dry-run` previews a reconciliation, with
   or without `--prune`, before it deletes or changes spec rows. It reads and
   validates like an apply and prints the same action lines and summary, each

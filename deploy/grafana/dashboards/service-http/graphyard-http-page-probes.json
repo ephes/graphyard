@@ -21,6 +21,7 @@
   "id": null,
   "links": [
     {
+      "keepTime": true,
       "title": "Graphyard Overview",
       "type": "link",
       "url": "/d/graphyard-home/graphyard-overview"
