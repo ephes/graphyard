@@ -60,14 +60,69 @@ def test_successful_result_is_parsed():
     }
 
 
-def test_main_failure_uses_tested_diagnostic_helper(tmp_path, monkeypatch):
-    library = tmp_path / "library"
-    files = library / "roles/software_estate/files"
+def ops_deploy_checkout(tmp_path):
+    checkout = tmp_path / "ops-deploy"
+    files = checkout / probe.OPS_DEPLOY_SENDER
     files.mkdir(parents=True)
-    (files / "send.py").touch()
+    for name in probe.SENDER_MODULES:
+        (files / f"{name}.py.txt").write_text(f"NAME = {name!r}\n")
+    return checkout
+
+
+def test_ops_deploy_sources_are_staged_as_private_modules(tmp_path):
+    checkout = ops_deploy_checkout(tmp_path)
     root = tmp_path / "artifacts"
     root.mkdir(mode=0o700)
-    monkeypatch.setattr(sys, "argv", ["probe", "--library", str(library)])
+    args = SimpleNamespace(library=None, ops_deploy=checkout)
+    staged = probe.sender_files(args, root)
+    assert staged == root / "sender"
+    assert staged.stat().st_mode & 0o777 == 0o700
+    assert sorted(path.name for path in staged.iterdir()) == sorted(
+        f"{name}.py" for name in probe.SENDER_MODULES
+    )
+    source = checkout / probe.OPS_DEPLOY_SENDER
+    for name in probe.SENDER_MODULES:
+        assert (staged / f"{name}.py").read_bytes() == (
+            source / f"{name}.py.txt"
+        ).read_bytes()
+
+
+def test_incomplete_ops_deploy_source_stages_nothing(tmp_path):
+    checkout = ops_deploy_checkout(tmp_path)
+    (checkout / probe.OPS_DEPLOY_SENDER / "outbox.py.txt").unlink()
+    root = tmp_path / "artifacts"
+    root.mkdir(mode=0o700)
+    args = SimpleNamespace(library=None, ops_deploy=checkout)
+    with pytest.raises(probe.ProbeFailure, match="Direct sender source required"):
+        probe.sender_files(args, root)
+    assert not (root / "sender").exists()
+
+
+def test_library_option_still_runs_the_role_files_in_place(tmp_path):
+    files = tmp_path / "library/roles/software_estate/files"
+    files.mkdir(parents=True)
+    (files / "send.py").touch()
+    args = SimpleNamespace(library=tmp_path / "library", ops_deploy=None)
+    assert probe.sender_files(args, tmp_path / "artifacts") == files.resolve()
+
+
+def test_ops_deploy_and_library_are_exclusive(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["probe", "--ops-deploy", str(tmp_path), "--library", str(tmp_path)],
+    )
+    with pytest.raises(SystemExit) as exit_:
+        probe.main()
+    assert exit_.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_main_failure_uses_tested_diagnostic_helper(tmp_path, monkeypatch):
+    checkout = ops_deploy_checkout(tmp_path)
+    root = tmp_path / "artifacts"
+    root.mkdir(mode=0o700)
+    monkeypatch.setattr(sys, "argv", ["probe", "--ops-deploy", str(checkout)])
     monkeypatch.setitem(sys.modules, "emit", SimpleNamespace())
     monkeypatch.setattr(probe.tempfile, "mkdtemp", lambda *args, **kwargs: str(root))
     monkeypatch.setattr(
@@ -79,3 +134,18 @@ def test_main_failure_uses_tested_diagnostic_helper(tmp_path, monkeypatch):
     diagnostic.assert_called_once()
     result = json.loads((root / "result.json").read_text())
     assert result["error"] == "Database isolation"
+
+
+def test_missing_sender_source_is_recorded_as_failure(tmp_path, monkeypatch):
+    root = tmp_path / "artifacts"
+    root.mkdir(mode=0o700)
+    monkeypatch.setattr(
+        sys, "argv", ["probe", "--ops-deploy", str(tmp_path / "missing")]
+    )
+    monkeypatch.setattr(probe.tempfile, "mkdtemp", lambda *args, **kwargs: str(root))
+    configure = Mock()
+    monkeypatch.setattr(probe, "configure", configure)
+    assert probe.main() == 1
+    configure.assert_not_called()
+    result = json.loads((root / "result.json").read_text())
+    assert result["error"] == "Direct sender source required"

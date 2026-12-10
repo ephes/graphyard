@@ -8,6 +8,7 @@ import io
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,28 @@ from inventory_transport_probe import (
 )
 
 
+# ops-deploy ships the sender as .py.txt package data (byte-equal to the former
+# ops-library role files); the probe stages them as importable modules.
+OPS_DEPLOY_SENDER = Path("src/ops_deploy/services/software_estate_publisher/files")
+SENDER_MODULES = ("send", "emit", "collect", "outbox", "publish")
+
+
+def sender_files(args, root):
+    """Return the directory the sender is imported and run from."""
+    if args.library is not None:
+        files = args.library.resolve() / "roles/software_estate/files"
+        require((files / "send.py").is_file(), "Direct sender source required")
+        return files
+    source = args.ops_deploy.resolve() / OPS_DEPLOY_SENDER
+    for name in SENDER_MODULES:
+        require((source / f"{name}.py.txt").is_file(), "Direct sender source required")
+    staged = root / "sender"
+    staged.mkdir(mode=0o700)
+    for name in SENDER_MODULES:
+        shutil.copyfile(source / f"{name}.py.txt", staged / f"{name}.py")
+    return staged
+
+
 def checked_sender_result(completed, expected, credential):
     require(credential not in completed.stdout + completed.stderr, "Credential leaked")
     require(
@@ -42,19 +65,19 @@ def failure_description(exc):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--ops-deploy",
+        type=Path,
+        default=Path(__file__).resolve().parents[2] / "ops-deploy",
+        help="ops-deploy checkout with the sender files (default: sibling)",
+    )
+    source.add_argument(
         "--library",
         type=Path,
-        default=Path(__file__).resolve().parents[2] / "ops-library",
+        help="legacy: ops-library checkout to run roles/software_estate/files from",
     )
     args = parser.parse_args()
-    files = args.library.resolve() / "roles/software_estate/files"
-    require((files / "send.py").is_file(), "Direct sender source required")
-    sys.path.insert(0, str(files))
-    try:
-        import emit
-    finally:
-        sys.path.remove(str(files))
 
     root = Path(tempfile.mkdtemp(prefix="graphyard-direct-sender-")).resolve()
     old_umask = os.umask(0o077)
@@ -69,6 +92,12 @@ def main():
         print("PASS:", name, flush=True)
 
     try:
+        files = sender_files(args, root)
+        sys.path.insert(0, str(files))
+        try:
+            import emit
+        finally:
+            sys.path.remove(str(files))
         configure(root, secrets.token_urlsafe(40))
         from django.core.management import call_command
         from django.core.wsgi import get_wsgi_application

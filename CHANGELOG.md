@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- The direct sender probe (`just test-inventory-sender`) no longer needs an
+  ops-library checkout. By default it takes `send`, `emit`, `collect`,
+  `outbox` and `publish` from the sibling ops-deploy checkout
+  (`src/ops_deploy/services/software_estate_publisher/files/*.py.txt`,
+  byte-equal to the former ops-library role files) and copies them as `.py`
+  modules into `sender/` of its private temporary directory;
+  `--ops-deploy PATH` selects another checkout. `--library PATH` still runs
+  the legacy ops-library role files in place. A missing or incomplete source
+  now fails the probe with `result.json` instead of a traceback. The Vector
+  transport probe (`just test-inventory-transport`) still needs ops-library.
+- The comment on the `apply_metric_collection_specs` summary line no longer
+  claims that an Ansible `changed_when` in ops-library parses it: ops-deploy
+  `services/graphyard` discards that output.
+- Docs: README and `docs/agent-rs.md` name the Rust agent macmini runs now,
+  `agent-rs-v0.4.5` since 2026-12-01 with `agent-rs-v0.4.4` as the rollback
+  target.
+
 - Local Grafana (`just dev`) starts through `scripts/dev_grafana.py` instead of
   a Procfile one-liner that ran `docker rm -f graphyard-grafana` first and so
   also removed a container of that name from another checkout. An existing

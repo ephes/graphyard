@@ -208,7 +208,10 @@ a synthetic HTTP receiver. The real Graphyard integration is now covered by the
 repeatable probe below; production TLS/ingress verification remains outstanding.
 
 The producer and Vector files are opt-in local pilot tools in ops-library; manual
-preparation is documented in ops-control. No private receiver destination has been
+preparation is documented in ops-control. The producer and sender files now also
+ship byte-equal in ops-deploy (`services/software_estate_publisher/files`), from
+where the direct sender probe below takes them; the Vector transport probe and
+its Vector configuration still need the ops-library checkout and are not ported. No private receiver destination has been
 selected automatically. The removed macmini pilot is not reinstalled. All changes
 require the requested independent review before rollout. The user subsequently
 selected Pi with openai-codex/gpt-5.6-sol for earlier reviews; Claude Code Opus is
@@ -260,7 +263,8 @@ just test-inventory-transport --report /private/path/to/local-report.ndjson
 
 Requires the Graphyard development dependencies, Vector already on PATH, and the
 matching sibling ops-library checkout (`--library /path/to/ops-library` overrides
-that source path). The optional report is one schema-1 envelope produced by the
+that source path). Unlike the direct sender probe, this probe still needs
+ops-library: `vector_inventory_config.py` has no ops-deploy copy. The optional report is one schema-1 envelope produced by the
 local collector. Only that explicitly supplied report leaves its source directory,
 and only towards a new loopback receiver on this same machine.
 
@@ -315,15 +319,22 @@ CLEAN verdict or transport acceptance: the intermittent Vector stall remains ope
 
 ## Direct sender integration (preferred inventory transport)
 
-The local inventory path now has a source-run stdlib HTTPS sender in the paired
-ops-library checkout (`roles/software_estate/files/send.py`). Existing Vector log
+The local inventory path now has a source-run stdlib HTTPS sender. The probe
+takes it from the sibling ops-deploy checkout
+(`src/ops_deploy/services/software_estate_publisher/files/send.py.txt` with
+`emit`, `collect`, `outbox` and `publish`, byte-equal to the former ops-library
+role files) and copies the five files as `.py` modules into `sender/` of its
+private temporary directory; no ops-library checkout is needed. Existing Vector log
 and metric routes remain unchanged. Production inventory deployment and weekly
 local scheduling are separate rollout steps; no new service is installed here.
 
 Run `just test-inventory-sender` to exercise that sender against real Graphyard
 WSGI routes in a fresh private SQLite FULL database on loopback. It never loads
 the normal application settings or `.env`, never touches an existing DB, and
-requires no Vector binary. `--library /path/to/ops-library` selects the source.
+requires no Vector binary. `--ops-deploy /path/to/ops-deploy` selects another
+checkout; `--library /path/to/ops-library` still runs the legacy
+`roles/software_estate/files` in place. A missing or incomplete source fails the
+probe before Django is configured and is recorded in `result.json`.
 The probe uses synthetic reports and short-lived local credentials. It removes
 its credential file and stops its listeners on completion, retaining private
 `result.json` and DB artifacts under the printed temporary directory.
@@ -336,7 +347,8 @@ sender process, a lost reply after commit followed by idempotent replay, delayed
 snapshots/category errors, package removal, host-binding rejection and credential
 revocation. The retry test first verifies persistent backoff, then advances only
 its private fixture's eligibility time rather than waiting an hour. The sender's
-ops-library tests additionally exercise 429, invalid acknowledgments, TLS,
+tests in ops-library (`tests/test_software_estate.py`, not ported to ops-deploy)
+additionally exercise 429, invalid acknowledgments, TLS,
 process termination, capacity, file permissions and concurrent invocations.
 
 The sender removes a report only after HTTP 200 with `status: stored`, matching

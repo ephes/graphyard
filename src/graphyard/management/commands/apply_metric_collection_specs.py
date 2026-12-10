@@ -394,8 +394,9 @@ class Command(BaseCommand):
             )
             raise CommandError(f"Spec application storage failure: {category}") from err
 
-        # Keep this summary line's key=value shape stable; Ansible changed_when
-        # logic in ops-library depends on created=/updated=/deleted= tokens here.
+        # Keep this summary line's key=value shape stable for operators and tests.
+        # No deploy parses it: ops-deploy services/graphyard discards this output
+        # and decides on a re-apply from its own probe of the stored specs.
         changed = created + updated + deleted
         for line in result_lines:
             self.stdout.write(line)
