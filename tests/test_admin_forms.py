@@ -63,3 +63,75 @@ def test_metric_collection_spec_admin_form_rejects_string_boolean(db):
 
     assert not form.is_valid()
     assert "verify_tls" in str(form.errors["config"])
+
+
+SYNTHETIC_SECRET = "synthetic-secret-value-4711"
+
+
+def _view_only_staff(django_user_model):
+    from django.contrib.auth.models import Permission
+
+    user = django_user_model.objects.create_user(
+        username="view-only-staff", password="synthetic", is_staff=True
+    )
+    user.user_permissions.add(
+        Permission.objects.get(
+            codename="view_metriccollectionspec",
+            content_type__app_label="graphyard",
+        )
+    )
+    return user
+
+
+def test_view_only_staff_change_page_shows_redacted_config(client, django_user_model):
+    spec = MetricCollectionSpec.objects.create(
+        name="ha spec view only",
+        spec_type=MetricCollectionSpecType.HOME_ASSISTANT_SENSOR,
+        config={
+            "base_url": "https://ha.local",
+            "access_token": SYNTHETIC_SECRET,
+            "entity_id": "sensor.office_humidity",
+        },
+    )
+    client.force_login(_view_only_staff(django_user_model))
+
+    response = client.get(f"/admin/graphyard/metriccollectionspec/{spec.pk}/change/")
+
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert SYNTHETIC_SECRET not in body
+    assert "********" in body
+    assert "sensor.office_humidity" in body
+    assert 'name="config"' not in body
+
+
+def test_superuser_change_page_keeps_masked_editable_config(client, django_user_model):
+    spec = MetricCollectionSpec.objects.create(
+        name="ha spec superuser",
+        spec_type=MetricCollectionSpecType.HOME_ASSISTANT_SENSOR,
+        config={"base_url": "https://ha.local", "access_token": SYNTHETIC_SECRET},
+    )
+    client.force_login(
+        django_user_model.objects.create_superuser(
+            username="synthetic-admin", password="synthetic"
+        )
+    )
+
+    response = client.get(f"/admin/graphyard/metriccollectionspec/{spec.pk}/change/")
+
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert 'name="config"' in body
+    assert "Leave masked values unchanged" in body
+    assert SYNTHETIC_SECRET not in body
+
+
+def test_view_only_config_display_fails_closed_for_non_object_config(db):
+    from django.contrib import admin
+
+    spec = MetricCollectionSpec.objects.create(
+        name="list config", config=[{"access_token": SYNTHETIC_SECRET}]
+    )
+    model_admin = admin.site._registry[MetricCollectionSpec]
+
+    assert model_admin.config_redacted(spec) == "********"

@@ -132,10 +132,12 @@ class MetricCollectionSpecAdminForm(DefinitionAdminForm):
         ):
             self._existing_config = copy.deepcopy(self.instance.config)
             self.initial["config"] = self._redact_config(self.instance.config)
-            self.fields["config"].help_text = (
-                "Sensitive keys are masked as ******** in existing specs. "
-                "Leave masked values unchanged to keep existing secrets."
-            )
+            # A view-only change page builds the form without editable fields.
+            if "config" in self.fields:
+                self.fields["config"].help_text = (
+                    "Sensitive keys are masked as ******** in existing specs. "
+                    "Leave masked values unchanged to keep existing secrets."
+                )
 
     @classmethod
     def _redact_config(cls, config: dict[str, Any]) -> dict[str, Any]:
@@ -396,6 +398,39 @@ class MetricCollectionSpecAdmin(DefinitionAdmin):
     )
     search_fields = ("name", "spec_type")
     list_filter = ("enabled", "spec_type", "last_status")
+
+    def _view_only(self, request: Any, obj: Any) -> bool:
+        return obj is not None and not self.has_change_permission(request, obj)
+
+    def get_fields(self, request: Any, obj: Any = None) -> list[str]:
+        fields = list(super().get_fields(request, obj))
+        if not self._view_only(request, obj):
+            return fields
+        # Django renders a view-only page from raw model values, so never
+        # list ``config`` itself there: show the masked copy instead.
+        return [
+            "config_redacted" if name == "config" else name
+            for name in fields
+            if name != "definition_revision"
+        ]
+
+    def get_readonly_fields(self, request: Any, obj: Any = None) -> Any:
+        readonly = super().get_readonly_fields(request, obj)
+        if self._view_only(request, obj):
+            return (*readonly, "config_redacted")
+        return readonly
+
+    @admin.display(description="Config")
+    def config_redacted(self, obj: MetricCollectionSpec) -> str:
+        config = obj.config
+        if not isinstance(config, dict):
+            # Fail closed: only the known dict layout has known secret keys.
+            return MetricCollectionSpecAdminForm.REDACTED
+        return json.dumps(
+            MetricCollectionSpecAdminForm._redact_config(config),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
 
 
 @admin.register(PipelineHeartbeat)

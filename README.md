@@ -872,6 +872,15 @@ and legacy fallbacks. A service name longer than 64 characters needs an explicit
 `source_system` within its limit, since the default uses the service name.
 Other metric/dimension strings, tag keys and stringified tag values are limited
 to 256 characters.
+Tag keys that InfluxDB reserves or cannot store are rejected with `400`: an empty
+key, `time`, and any key starting with `_` (such as `_field` or `_measurement`).
+Written as-is, one such tag would fail the whole InfluxDB batch, which turns the
+`metric_ingest` heartbeat CRITICAL and answers `503`; as a parse rejection it
+sets the heartbeat to WARNING like any other malformed payload. The check
+matches exact, case-sensitive keys (`Time` and `field_` stay ordinary tags) and
+applies only to `POST /v1/metrics`; collection specs (the Rust agent, or the
+Python executor on a rollback) write their configured tags through the shared
+writer as before.
 An invalid point reports its index and rejects the whole request before writes.
 
 Malformed bodies get the same bounded rejection instead of a server error: a body that is not valid
@@ -889,6 +898,9 @@ mark a subject as seen.
 Security note: metric collection `config` values are stored in SQLite and may contain secrets
 (for example `access_token`, `bearer_token`, `basic_password`). Django admin masks known secret
 keys for existing specs, but secrets are still plaintext at rest in the DB for MVP.
+A staff account with only the view permission for collection specs sees the same
+masked copy as a read-only "Config" row; a config that is not a JSON object is
+shown as `********` as a whole.
 
 ### Registry bookkeeping for metric batches
 

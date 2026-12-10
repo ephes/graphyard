@@ -215,6 +215,11 @@ def _decode_metrics_ingest_body(body: bytes) -> object:
         return parsed_lines
 
 
+def _is_reserved_influx_tag_key(key: str) -> bool:
+    """Tag keys InfluxDB reserves for itself or cannot store."""
+    return not key or key == "time" or key.startswith("_")
+
+
 def _parse_metrics_payload(payload: object) -> list[MetricPoint]:
     if isinstance(payload, dict):
         payload = payload.get("metrics")
@@ -320,6 +325,13 @@ def _parse_metrics_payload(payload: object) -> list[MetricPoint]:
                 )
         if any(len(key) > 256 or len(value) > 256 for key, value in tags.items()):
             raise _parse_error(f"Metric at index {idx} has overlong tag key or value")
+        if any(_is_reserved_influx_tag_key(key) for key in tags):
+            # InfluxDB owns these keys; one such point would fail the whole
+            # batch write and turn the ingest heartbeat CRITICAL (HTTP 503).
+            raise _parse_error(
+                f"Metric at index {idx} has a reserved tag key "
+                "(empty, 'time' or starting with '_')"
+            )
 
         host_raw = host.strip() if isinstance(host, str) else ""
         service_raw = service.strip() if isinstance(service, str) else ""
