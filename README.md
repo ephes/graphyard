@@ -445,6 +445,31 @@ The file may be either a JSON list of spec objects or an object with a
 just manage apply_metric_collection_specs --file /etc/graphyard/metric-collection-specs.json --prune
 ```
 
+Add `--dry-run` to preview an apply, with or without `--prune`, before it
+creates, updates or deletes anything:
+
+```bash
+just manage apply_metric_collection_specs --file /etc/graphyard/metric-collection-specs.json --prune --dry-run
+```
+
+The preview reads the same writer database, compares and validates every
+definition with the same code as an apply and prints the same lines and summary
+counters, each prefixed with `planned ` (for example `planned deleted Old Probe`
+and `planned summary total=3 created=1 updated=1 unchanged=1 deleted=1 changed=3`).
+It writes no row, changes no timestamp or `next_run_time`, opens no write
+transaction and still refuses `--prune` with an empty desired set. An invalid
+definition fails the preview with the same indexed error as an apply, and a
+row that no longer matches what the preview read fails it with the apply's
+retry error. Failures only the database raises on write (for example a value a
+PostgreSQL `jsonb` column refuses) show only at apply. Rows may
+change between preview and apply: the apply plans again from the rows it reads
+in its own transaction, so its counts can then differ from the preview, and its
+conflict checks against edits during the apply stay in place.
+
+Apply and preview print one line per action: a backslash or line break in a
+spec name is written as a backslash escape (`\\`, `\n`, `\r`, `\u2028`, ...),
+so distinct names stay distinct and cannot pose as another output line.
+
 Files are opened once without blocking and must resolve to a regular file;
 symlinks to regular files remain supported. Both declared size and actual reads
 are capped at 2 MiB (an exact-limit valid file is accepted); parsed JSON paths

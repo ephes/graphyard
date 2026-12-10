@@ -620,3 +620,234 @@ def test_apply_metric_collection_specs_without_prune_leaves_other_rows_unread(
     assert "created=1" in stdout.getvalue()
     assert "Unrelated Spec" not in loaded
     assert MetricCollectionSpec.objects.filter(name="Unrelated Spec").exists()
+
+
+def _dry_run_fixture_rows() -> dict[str, MetricCollectionSpec]:
+    probe_config = {
+        "url": "https://example.org/",
+        "subject_id": "probe",
+        "collector_host": "macmini",
+    }
+    return {
+        "updated": MetricCollectionSpec.objects.create(
+            name="Updated Probe",
+            spec_type=MetricCollectionSpecType.HTTP_PAGE_PROBE,
+            interval_seconds=300,
+            next_run_time=123,
+            config=probe_config,
+        ),
+        "unchanged": MetricCollectionSpec.objects.create(
+            name="Unchanged Probe",
+            spec_type=MetricCollectionSpecType.HTTP_PAGE_PROBE,
+            interval_seconds=60,
+            next_run_time=456,
+            config=probe_config,
+        ),
+        "deleted": MetricCollectionSpec.objects.create(
+            name="Stale Probe",
+            spec_type=MetricCollectionSpecType.HTTP_PAGE_PROBE,
+            interval_seconds=60,
+            next_run_time=789,
+            config=probe_config,
+        ),
+    }
+
+
+def _dry_run_desired_specs() -> list[dict[str, object]]:
+    probe_config = {
+        "url": "https://example.org/",
+        "subject_id": "probe",
+        "collector_host": "macmini",
+    }
+    return [
+        {
+            "name": name,
+            "spec_type": MetricCollectionSpecType.HTTP_PAGE_PROBE,
+            "interval_seconds": 60,
+            "config": probe_config,
+        }
+        for name in ("Created Probe", "Updated Probe", "Unchanged Probe")
+    ]
+
+
+def _stored_rows() -> list[dict[str, object]]:
+    return list(MetricCollectionSpec.objects.order_by("pk").values())
+
+
+@pytest.mark.django_db
+def test_dry_run_marks_all_four_actions_planned_and_matches_apply(tmp_path):
+    _dry_run_fixture_rows()
+    spec_file = _write_specs_file(tmp_path, _dry_run_desired_specs())
+    before = _stored_rows()
+
+    preview = io.StringIO()
+    call_command(
+        "apply_metric_collection_specs",
+        "--file",
+        spec_file,
+        "--prune",
+        "--dry-run",
+        stdout=preview,
+    )
+
+    # No row written, no timestamp or schedule touched.
+    assert _stored_rows() == before
+    assert preview.getvalue().splitlines() == [
+        "planned created Created Probe",
+        "planned updated Updated Probe",
+        "planned unchanged Unchanged Probe",
+        "planned deleted Stale Probe",
+        "planned summary total=3 created=1 updated=1 unchanged=1 deleted=1 changed=3",
+    ]
+
+    applied = io.StringIO()
+    call_command(
+        "apply_metric_collection_specs",
+        "--file",
+        spec_file,
+        "--prune",
+        stdout=applied,
+    )
+    assert [
+        line.removeprefix("planned ") for line in preview.getvalue().splitlines()
+    ] == applied.getvalue().splitlines()
+    assert set(MetricCollectionSpec.objects.values_list("name", flat=True)) == {
+        "Created Probe",
+        "Updated Probe",
+        "Unchanged Probe",
+    }
+
+
+@pytest.mark.django_db
+def test_dry_run_without_prune_plans_no_deletes(tmp_path):
+    _dry_run_fixture_rows()
+    spec_file = _write_specs_file(tmp_path, _dry_run_desired_specs())
+    before = _stored_rows()
+
+    stdout = io.StringIO()
+    call_command(
+        "apply_metric_collection_specs", "--file", spec_file, "--dry-run", stdout=stdout
+    )
+
+    assert _stored_rows() == before
+    assert stdout.getvalue().splitlines()[-1] == (
+        "planned summary total=3 created=1 updated=1 unchanged=1 deleted=0 changed=2"
+    )
+
+
+def test_dry_run_still_refuses_an_empty_prune(tmp_path):
+    spec_file = _write_specs_file(tmp_path, [])
+
+    with pytest.raises(CommandError, match="empty desired spec set"):
+        call_command(
+            "apply_metric_collection_specs", "--file", spec_file, "--prune", "--dry-run"
+        )
+
+
+@pytest.mark.django_db
+def test_dry_run_reports_validation_failures_like_apply(tmp_path):
+    MetricCollectionSpec.objects.create(
+        name="Legacy Probe",
+        spec_type=MetricCollectionSpecType.HTTP_PAGE_PROBE,
+        config={"url": "https://example.org/", "verify_tls": "false"},
+    )
+    before = _stored_rows()
+    spec_file = _write_specs_file(
+        tmp_path,
+        [
+            {
+                "name": "Legacy Probe",
+                "spec_type": MetricCollectionSpecType.HTTP_PAGE_PROBE,
+                "config": {"url": "https://example.org/", "verify_tls": "false"},
+            }
+        ],
+    )
+
+    stdout = io.StringIO()
+    with pytest.raises(CommandError, match="index 0 has invalid config.verify_tls"):
+        call_command(
+            "apply_metric_collection_specs",
+            "--file",
+            spec_file,
+            "--dry-run",
+            stdout=stdout,
+        )
+    assert stdout.getvalue() == ""
+    assert _stored_rows() == before
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_names_print_on_one_line_and_stay_distinct(tmp_path, dry_run):
+    names = [
+        "Split\nName",
+        "Split\\nName",
+        "Split\r\nName",
+        "Split\u2028Name",
+        "Split",
+        "Split\n",
+    ]
+    for name in names:
+        MetricCollectionSpec.objects.create(
+            name=name, spec_type=MetricCollectionSpecType.HTTP_PAGE_PROBE, config={}
+        )
+    spec_file = _write_specs_file(tmp_path, _dry_run_desired_specs()[:1])
+
+    stdout = io.StringIO()
+    options = ["--dry-run"] if dry_run else []
+    call_command(
+        "apply_metric_collection_specs",
+        "--file",
+        spec_file,
+        "--prune",
+        *options,
+        stdout=stdout,
+    )
+
+    prefix = "planned " if dry_run else ""
+    deleted = [
+        line.removeprefix(f"{prefix}deleted ")
+        for line in stdout.getvalue().split("\n")
+        if line.startswith(f"{prefix}deleted ")
+    ]
+    assert sorted(deleted) == sorted(
+        [
+            "Split\\nName",
+            "Split\\\\nName",
+            "Split\\r\\nName",
+            "Split\\u2028Name",
+            "Split",
+            "Split\\n",
+        ]
+    )
+    assert len(stdout.getvalue().split("\n")) == len(names) + 3
+
+
+@pytest.mark.django_db
+def test_dry_run_reports_a_row_apply_would_conflict_on(tmp_path, monkeypatch):
+    from graphyard.management.commands import apply_metric_collection_specs as command
+
+    rows = _dry_run_fixture_rows()
+    spec_file = _write_specs_file(tmp_path, _dry_run_desired_specs())
+    original_plan = command._plan_spec_changes
+
+    def plan_then_edit(*args, **kwargs):
+        plan = original_plan(*args, **kwargs)
+        # Another writer edits a captured row after the preview read it.
+        MetricCollectionSpec.objects.filter(pk=rows["unchanged"].pk).update(
+            interval_seconds=120
+        )
+        return plan
+
+    monkeypatch.setattr(command, "_plan_spec_changes", plan_then_edit)
+    stdout = io.StringIO()
+    with pytest.raises(CommandError, match="retry"):
+        call_command(
+            "apply_metric_collection_specs",
+            "--file",
+            spec_file,
+            "--dry-run",
+            stdout=stdout,
+        )
+    assert stdout.getvalue() == ""
+    assert not MetricCollectionSpec.objects.filter(name="Created Probe").exists()

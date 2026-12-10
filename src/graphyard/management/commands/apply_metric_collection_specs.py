@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
+import re
 import sqlite3
 import stat
+import dataclasses
 from pathlib import Path
 from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, OperationalError, router, transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from graphyard.models import MetricCollectionSpec, MetricCollectionSpecType
@@ -24,6 +28,15 @@ MAX_SPEC_FILE_SPECS = 1_000
 SPEC_NAME_LOOKUP_BATCH = 500
 DEFINITION_FIELDS = ("enabled", "spec_type", "interval_seconds", "config")
 APPLY_CONFLICT = "Spec application conflicted; retry the command"
+# Backslash and the line separators str.splitlines() honours.
+NAME_ESCAPES = re.compile("[\\\\\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]")
+
+
+def _display_name(name: str) -> str:
+    """Keep one output line per action and distinct names distinct."""
+    return NAME_ESCAPES.sub(
+        lambda match: match.group(0).encode("unicode_escape").decode("ascii"), name
+    )
 
 
 def _retryable_storage_error(error: OperationalError) -> bool:
@@ -243,6 +256,142 @@ def _validate_spec(spec: MetricCollectionSpec, index: int) -> None:
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class _PlannedAction:
+    """One reconciliation step computed from the desired file and stored rows.
+
+    ``match`` is the captured row identity and definition (including
+    ``updated_at``) that a write must still find; ``values`` holds the fields an
+    update writes.
+    """
+
+    action: str
+    name: str
+    match: dict[str, Any] = dataclasses.field(default_factory=dict)
+    values: dict[str, Any] = dataclasses.field(default_factory=dict)
+
+
+def _captured_row(spec: MetricCollectionSpec) -> dict[str, Any]:
+    return {
+        "pk": spec.pk,
+        "name": spec.name,
+        "updated_at": spec.updated_at,
+        **{name: getattr(spec, name) for name in DEFINITION_FIELDS},
+    }
+
+
+def _plan_spec_changes(
+    spec_rows: QuerySet[MetricCollectionSpec],
+    specs: list[dict[str, Any]],
+    *,
+    prune: bool,
+) -> list[_PlannedAction]:
+    """Read stored rows, compare and validate every definition; write nothing.
+
+    Apply and ``--dry-run`` share this plan, so a preview reports the same
+    actions, counters and validation failures as an apply on the same rows.
+    """
+    desired_names = {spec["name"] for spec in specs}
+    # Capture definitions once. Prune only rows present in this snapshot;
+    # concurrent inserts are left for the next explicit reconciliation.
+    if prune:
+        existing = {spec.name: spec for spec in spec_rows.all()}
+    else:
+        # Look names up in batches: up to MAX_SPEC_FILE_SPECS names in one
+        # ``name__in`` would exceed SQLite's 999 bind parameters before 3.32,
+        # and reading every row would load definitions this run does not touch.
+        existing = {}
+        names = sorted(desired_names)
+        for start in range(0, len(names), SPEC_NAME_LOOKUP_BATCH):
+            batch = names[start : start + SPEC_NAME_LOOKUP_BATCH]
+            existing.update(
+                (spec.name, spec) for spec in spec_rows.filter(name__in=batch)
+            )
+
+    plan: list[_PlannedAction] = []
+    for index, desired in enumerate(specs):
+        spec = existing.get(desired["name"])
+        if spec is None:
+            spec = MetricCollectionSpec(
+                name=desired["name"],
+                **{name: desired[name] for name in DEFINITION_FIELDS},
+            )
+            _validate_spec(spec, index)
+            plan.append(
+                _PlannedAction(
+                    "created",
+                    spec.name,
+                    values={name: getattr(spec, name) for name in DEFINITION_FIELDS},
+                )
+            )
+            continue
+
+        match = _captured_row(spec)
+        # Compare on a copy so the captured row stays as read.
+        candidate = copy.copy(spec)
+        changed_fields = [
+            name for name in DEFINITION_FIELDS if match[name] != desired[name]
+        ]
+        for name in changed_fields:
+            setattr(candidate, name, desired[name])
+        if changed_fields and candidate.next_run_time != 0:
+            candidate.next_run_time = 0
+            changed_fields.append("next_run_time")
+        # Unchanged rows are re-validated too, so rows saved before config
+        # validation existed are never reported as accepted.
+        _validate_spec(candidate, index)
+        plan.append(
+            _PlannedAction(
+                "updated" if changed_fields else "unchanged",
+                spec.name,
+                match=match,
+                values={name: getattr(candidate, name) for name in changed_fields},
+            )
+        )
+
+    if prune:
+        for stale_name, stale_spec in sorted(existing.items()):
+            if stale_name not in desired_names:
+                plan.append(
+                    _PlannedAction(
+                        "deleted", stale_name, match=_captured_row(stale_spec)
+                    )
+                )
+    return plan
+
+
+def _check_planned_action(
+    spec_rows: QuerySet[MetricCollectionSpec], step: _PlannedAction
+) -> None:
+    """Run the conflict checks of ``_execute_planned_action`` without writing."""
+    if step.action == "created":
+        conflict = spec_rows.filter(name=step.name).exists()
+    else:
+        conflict = not spec_rows.filter(**step.match).exists()
+    if conflict:
+        raise CommandError(APPLY_CONFLICT)
+
+
+def _execute_planned_action(
+    spec_rows: QuerySet[MetricCollectionSpec], step: _PlannedAction
+) -> None:
+    if step.action == "created":
+        _, inserted = spec_rows.get_or_create(name=step.name, defaults=step.values)
+        if not inserted:
+            raise CommandError(APPLY_CONFLICT)
+        return
+    current = spec_rows.filter(**step.match)
+    if step.action == "updated":
+        if current.update(**step.values, updated_at=timezone.now()) != 1:
+            raise CommandError(APPLY_CONFLICT)
+        return
+    # Retain the verified row until the operation commits.
+    if not current.select_for_update().exists():
+        raise CommandError(APPLY_CONFLICT)
+    if step.action == "deleted":
+        current.delete()
+
+
 class Command(BaseCommand):
     help = "Create or update MetricCollectionSpec rows from a JSON file"
 
@@ -260,18 +409,21 @@ class Command(BaseCommand):
                 "in the desired file"
             ),
         )
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help=(
+                "Read and validate only: print the planned actions and counters, "
+                "each line prefixed with 'planned', and write nothing"
+            ),
+        )
 
     def handle(self, *args, **options) -> None:
         del args
         path = Path(str(options["file"])).expanduser()
         specs = _load_specs_file(path)
         prune = bool(options["prune"])
-
-        created = 0
-        updated = 0
-        unchanged = 0
-        deleted = 0
-        result_lines: list[str] = []
+        dry_run = bool(options["dry_run"])
 
         if prune and not specs:
             raise CommandError(
@@ -279,110 +431,23 @@ class Command(BaseCommand):
                 "provide at least one metric collection spec"
             )
 
-        desired_names = {spec["name"] for spec in specs}
         database = router.db_for_write(MetricCollectionSpec)
         spec_rows = MetricCollectionSpec.objects.using(database)
 
         try:
-            with transaction.atomic(using=database):
-                # Capture definitions once. Prune only rows present in this snapshot;
-                # concurrent inserts are left for the next explicit reconciliation.
-                if prune:
-                    existing = {spec.name: spec for spec in spec_rows.all()}
-                else:
-                    # Look names up in batches: up to MAX_SPEC_FILE_SPECS names in one
-                    # ``name__in`` would exceed SQLite's 999 bind parameters before
-                    # 3.32, and reading every row would load definitions this run
-                    # does not touch.
-                    existing = {}
-                    names = sorted(desired_names)
-                    for start in range(0, len(names), SPEC_NAME_LOOKUP_BATCH):
-                        batch = names[start : start + SPEC_NAME_LOOKUP_BATCH]
-                        existing.update(
-                            (spec.name, spec)
-                            for spec in spec_rows.filter(name__in=batch)
-                        )
-                for index, desired in enumerate(specs):
-                    spec = existing.get(desired["name"])
-                    was_created = spec is None
-
-                    if was_created:
-                        spec = MetricCollectionSpec(
-                            name=desired["name"],
-                            enabled=desired["enabled"],
-                            spec_type=desired["spec_type"],
-                            interval_seconds=desired["interval_seconds"],
-                            config=desired["config"],
-                        )
-                        _validate_spec(spec, index)
-                        _, inserted = spec_rows.get_or_create(
-                            name=spec.name,
-                            defaults={
-                                field: getattr(spec, field)
-                                for field in DEFINITION_FIELDS
-                            },
-                        )
-                        if not inserted:
-                            raise CommandError(APPLY_CONFLICT)
-                        created += 1
-                        result_lines.append(f"created {spec.name}")
-                        continue
-
-                    assert spec is not None
-                    expected = {
-                        "pk": spec.pk,
-                        "name": spec.name,
-                        "updated_at": spec.updated_at,
-                        **{field: getattr(spec, field) for field in DEFINITION_FIELDS},
-                    }
-                    current = spec_rows.filter(**expected)
-                    changed_fields: list[str] = []
-                    for field_name in DEFINITION_FIELDS:
-                        desired_value = desired[field_name]
-                        if getattr(spec, field_name) != desired_value:
-                            setattr(spec, field_name, desired_value)
-                            changed_fields.append(field_name)
-
-                    if changed_fields:
-                        if spec.next_run_time != 0:
-                            spec.next_run_time = 0
-                            changed_fields.append("next_run_time")
-                        _validate_spec(spec, index)
-                        values = {
-                            field: getattr(spec, field) for field in changed_fields
-                        }
-                        if current.update(**values, updated_at=timezone.now()) != 1:
-                            raise CommandError(APPLY_CONFLICT)
-                        updated += 1
-                        result_lines.append(f"updated {spec.name}")
-                    else:
-                        # Re-validate rows saved before config validation existed so
-                        # an apply never reports a malformed legacy spec as accepted.
-                        _validate_spec(spec, index)
-                        # Retain the verified row until the operation commits.
-                        if not current.select_for_update().exists():
-                            raise CommandError(APPLY_CONFLICT)
-                        unchanged += 1
-                        result_lines.append(f"unchanged {spec.name}")
-
-                if prune:
-                    for stale_name, stale_spec in sorted(existing.items()):
-                        if stale_name in desired_names:
-                            continue
-                        current = spec_rows.filter(
-                            pk=stale_spec.pk,
-                            name=stale_name,
-                            updated_at=stale_spec.updated_at,
-                            **{
-                                field: getattr(stale_spec, field)
-                                for field in DEFINITION_FIELDS
-                            },
-                        )
-                        if not current.select_for_update().exists():
-                            raise CommandError(APPLY_CONFLICT)
-                        current.delete()
-                        deleted += 1
-                        result_lines.append(f"deleted {stale_name}")
+            if dry_run:
+                # No transaction: SQLite opens it IMMEDIATE, which would take the
+                # write lock. The preview reads in autocommit, runs apply's
+                # conflict checks as reads and writes nothing; apply plans again
+                # from the rows it reads in its own transaction.
+                plan = _plan_spec_changes(spec_rows, specs, prune=prune)
+                for step in plan:
+                    _check_planned_action(spec_rows, step)
+            else:
+                with transaction.atomic(using=database):
+                    plan = _plan_spec_changes(spec_rows, specs, prune=prune)
+                    for step in plan:
+                        _execute_planned_action(spec_rows, step)
 
         except (IntegrityError, OperationalError) as err:
             if isinstance(err, OperationalError) and _retryable_storage_error(err):
@@ -394,13 +459,21 @@ class Command(BaseCommand):
             )
             raise CommandError(f"Spec application storage failure: {category}") from err
 
+        counts = {
+            action: 0 for action in ("created", "updated", "unchanged", "deleted")
+        }
+        for step in plan:
+            counts[step.action] += 1
         # Keep this summary line's key=value shape stable for operators and tests.
         # No deploy parses it: ops-deploy services/graphyard discards this output
         # and decides on a re-apply from its own probe of the stored specs.
-        changed = created + updated + deleted
-        for line in result_lines:
-            self.stdout.write(line)
+        # A dry run prints the same lines, each prefixed with "planned ".
+        prefix = "planned " if dry_run else ""
+        changed = counts["created"] + counts["updated"] + counts["deleted"]
+        for step in plan:
+            self.stdout.write(f"{prefix}{step.action} {_display_name(step.name)}")
         self.stdout.write(
-            f"summary total={len(specs)} created={created} updated={updated} "
-            f"unchanged={unchanged} deleted={deleted} changed={changed}"
+            f"{prefix}summary total={len(specs)} created={counts['created']} "
+            f"updated={counts['updated']} unchanged={counts['unchanged']} "
+            f"deleted={counts['deleted']} changed={changed}"
         )

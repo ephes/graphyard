@@ -147,3 +147,37 @@ def test_late_writer_failure_rolls_back_without_success_output(
     assert snapshot("spec_writer") == before
     assert snapshot("default") == snapshot("secondary") == []
     assert output.getvalue() == ""
+
+
+def test_dry_run_reads_only_the_writer_and_writes_nothing(tmp_path, monkeypatch):
+    writer = MetricCollectionSpec.objects.using("spec_writer")
+    writer.create(**desired("updated", interval=300), next_run_time=123)
+    writer.create(**desired("writer-stale"))
+    MetricCollectionSpec.objects.using("secondary").create(**desired("replica-only"))
+    before = {alias: snapshot(alias) for alias in connections}
+    monkeypatch.setattr(router, "routers", [SplitRouter()])
+    path = tmp_path / "synthetic.json"
+    path.write_text(json.dumps([desired("created"), desired("updated")]))
+    output = StringIO()
+    with ExitStack() as stack:
+        captured = {
+            alias: stack.enter_context(CaptureQueriesContext(connections[alias]))
+            for alias in ("default", "secondary", "spec_writer")
+        }
+        call_command(
+            "apply_metric_collection_specs",
+            file=str(path),
+            prune=True,
+            dry_run=True,
+            stdout=output,
+        )
+    assert len(captured["default"]) == 0
+    assert len(captured["secondary"]) == 0
+    assert all(
+        query["sql"].lstrip().upper().startswith("SELECT")
+        for query in captured["spec_writer"]
+    )
+    assert {alias: snapshot(alias) for alias in connections} == before
+    assert output.getvalue().splitlines()[-1] == (
+        "planned summary total=2 created=1 updated=1 unchanged=0 deleted=1 changed=3"
+    )

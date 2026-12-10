@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `apply_metric_collection_specs --dry-run` previews a reconciliation, with
+  or without `--prune`, before it deletes or changes spec rows. It reads and
+  validates like an apply and prints the same action lines and summary, each
+  prefixed with `planned `, so a preview and an apply right after it count
+  identically on unchanged rows. It runs the apply's conflict checks as reads,
+  writes nothing, touches no timestamp, opens no write transaction and still
+  refuses an empty `--prune`. Apply and preview
+  now share one planning step: an apply validates every definition before its
+  first write; its conflict checks are unchanged. In both modes a backslash
+  or line break in a spec name is printed as a backslash escape (`\n`,
+  `\\`, ...), so each action stays on one output line.
 - The logged-in start page (`/`) shows which condition fires and why, so an
   operator no longer has to read the JSON API or the admin after a Nyxmon alert
   on the `/v1/conditions` summary. A new Conditions card lists the enabled
