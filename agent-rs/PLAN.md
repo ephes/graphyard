@@ -397,10 +397,6 @@ that differs is a bug.
   full condition sweep writes its
   heartbeat with `no_work: 1` and without success, preserving
   `last_success`; Python marks it successful (section 3.5).
-  `evaluate-conditions --condition-id` selecting no enabled row (missing,
-  disabled or outside the 64-bit range) exits 1 with stderr
-  `CommandError: No matching enabled condition.`; Python prints
-  `Condition evaluation completed (0).` and exits 0 (section 11.4).
   Rust condition sweeps, targeted evaluations and publication also take
   only the stored enable flag `1`: a truthy `enabled = 2` that Python's
   `WHERE enabled` still evaluates is skipped by a sweep, and
@@ -2172,7 +2168,7 @@ commands in three extra rounds after the five agent rounds (all enabled
 conditions with two failures, one condition by id in `v3` mode, the
 disabled condition's id) and compares exit codes, stdout, the
 `CommandError` and operator lines, rows and requests. The disabled-ID round
-expects a Rust command error and Python's zero-row summary.
+expects both commands to exit 1 with the same command error and empty stdout.
 
 **S15b** (ops-library, ops-deploy, ops-control; ≥ 30 days after T1;
 production): pin the release containing `evaluate-conditions` in macmini

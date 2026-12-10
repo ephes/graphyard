@@ -14,8 +14,8 @@ configuration errors). Three more rounds run ``manage.py
 evaluate_conditions`` against ``graphyard-agent evaluate-conditions --db``
 (slice S15a, PLAN.md 11.4) on the same databases: all enabled conditions,
 one condition by ``--condition-id`` (v3, so the SQL request line is
-logged) and the id of the disabled condition (nothing evaluated, the
-heartbeat still written). The fakes answer by request index, so round n
+logged) and the id of the disabled condition (both commands exit 1 and
+leave the heartbeat untouched). The fakes answer by request index, so round n
 sees the n-th scripted answer in both agents.
 
 Compared after every round, with only these masks:
@@ -125,11 +125,10 @@ class Round:
     #: condition named ``condition`` when that is set.
     evaluate: bool = False
     condition: str | None = None
-    #: The shared exit code unless Rust has an explicit diagnostic below.
+    #: The exit code expected from both commands.
     expect_code: int = 0
     #: The Python command's stdout (checked for the ``evaluate`` rounds).
     expect_stdout: str | None = None
-    rust_command_error: str | None = None
 
 
 ROUNDS = (
@@ -163,8 +162,8 @@ ROUNDS = (
         {"INFLUX_API_MODE": "v2"},
         evaluate=True,
         condition="disabled condition",
-        expect_stdout="Condition evaluation completed (0).\n",
-        rust_command_error="CommandError: No matching enabled condition.",
+        expect_code=1,
+        expect_stdout="",
     ),
 )
 #: Rounds of the agents' ``--run-once`` (the spec expectations cover these).
@@ -1430,25 +1429,20 @@ def compare_round(
     prefix = f"round {round_no} ({round_.name})"
     # Taken first, so the next round compares only its own requests.
     requests_a, requests_b = python.new_requests(), rust.new_requests()
-    expected_rust_code = 1 if round_.rust_command_error else round_.expect_code
-    if (a.code, b.code) != (round_.expect_code, expected_rust_code):
+    if (a.code, b.code) != (round_.expect_code, round_.expect_code):
         return [
             f"{prefix}: exit codes python={a.code} rust={b.code}\n"
             f"--- python stderr (tail)\n{a.stderr[-3000:]}\n"
             f"--- rust stderr (tail)\n{b.stderr[-3000:]}"
         ]
-    expected_stdout = () if round_.rust_command_error else a.stdout.splitlines()
-    expected_logs = operator_lines(a.stderr, python.tokens)
-    if round_.rust_command_error:
-        expected_logs.append(round_.rust_command_error)
     differences += diff_lists(
         f"{prefix} stdout",
-        [normalise(line, python.tokens) for line in expected_stdout],
+        [normalise(line, python.tokens) for line in a.stdout.splitlines()],
         [normalise(line, rust.tokens) for line in b.stdout.splitlines()],
     )
     differences += diff_lists(
         f"{prefix} operator log lines",
-        expected_logs,
+        operator_lines(a.stderr, python.tokens),
         operator_lines(b.stderr, rust.tokens),
     )
     for table in TABLES:

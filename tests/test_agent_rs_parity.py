@@ -292,8 +292,9 @@ def test_every_spec_type_and_corpus_case_is_covered():
     # failures (exit 1), one enabled and one disabled condition by id.
     evaluate = [round_ for round_ in run_parity.ROUNDS if round_.evaluate]
     assert run_parity.ROUNDS[agent_rounds:] == tuple(evaluate)
-    assert [round_.expect_code for round_ in evaluate] == [1, 0, 0]
-    assert all(round_.expect_stdout for round_ in evaluate)
+    assert [round_.expect_code for round_ in evaluate] == [1, 0, 1]
+    assert all(round_.expect_stdout for round_ in evaluate[:2])
+    assert evaluate[2].expect_stdout == ""
     enabled = {c.name: c.enabled for c in corpus.conditions}
     assert [enabled.get(round_.condition) for round_ in evaluate] == [
         None,

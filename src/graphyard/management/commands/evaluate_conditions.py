@@ -16,6 +16,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options) -> None:
         condition_id: int | None = options.get("condition_id")
 
+        # Only positive BigAutoField IDs are valid command targets.
         if condition_id is not None and not 1 <= int(condition_id) <= 2**63 - 1:
             raise CommandError("No matching enabled condition.")
 

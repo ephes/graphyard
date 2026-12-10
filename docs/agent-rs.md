@@ -97,8 +97,7 @@ Every difference between the two implementations has a class (PLAN.md 2.3):
   2.4. The operationally visible ones: SIGTERM stops new work, gives an
   in-flight metric attempt up to 500 ms to persist its outcome and ends the
   agent with exit 0 (D-1); an empty condition sweep does not advance
-  `last_success`, an explicit `--condition-id` without a matching enabled
-  row exits 1, and collector attempts are fenced by the stored `updated_at`
+  `last_success`, and collector attempts are fenced by the stored `updated_at`
   (D-15); a database without the required schema stops
   the agent at startup instead of failing every run (D-2); non-standard JSON
   (`NaN`, UTF-16 bodies) from a collector endpoint is a decode error (D-4);
