@@ -143,7 +143,8 @@ class MetricCollectionSpecAdminForm(DefinitionAdminForm):
     def _redact_config(cls, config: dict[str, Any]) -> dict[str, Any]:
         redacted: dict[str, Any] = copy.deepcopy(config)
         for key in _SECRET_CONFIG_KEYS:
-            if key in redacted and redacted[key]:
+            # Collectors stringify non-string secrets (``0`` becomes "0").
+            if redacted.get(key) not in (None, ""):
                 redacted[key] = cls.REDACTED
         return redacted
 
@@ -408,11 +409,12 @@ class MetricCollectionSpecAdmin(DefinitionAdmin):
             return fields
         # Django renders a view-only page from raw model values, so never
         # list ``config`` itself there: show the masked copy instead.
-        return [
-            "config_redacted" if name == "config" else name
-            for name in fields
-            if name != "definition_revision"
-        ]
+        shown: list[str] = []
+        for name in fields:
+            name = "config_redacted" if name == "config" else name
+            if name != "definition_revision" and name not in shown:
+                shown.append(name)
+        return shown
 
     def get_readonly_fields(self, request: Any, obj: Any = None) -> Any:
         readonly = super().get_readonly_fields(request, obj)
@@ -426,10 +428,9 @@ class MetricCollectionSpecAdmin(DefinitionAdmin):
         if not isinstance(config, dict):
             # Fail closed: only the known dict layout has known secret keys.
             return MetricCollectionSpecAdminForm.REDACTED
+        # ASCII escapes keep lone surrogates from failing the UTF-8 response.
         return json.dumps(
-            MetricCollectionSpecAdminForm._redact_config(config),
-            ensure_ascii=False,
-            sort_keys=True,
+            MetricCollectionSpecAdminForm._redact_config(config), sort_keys=True
         )
 
 

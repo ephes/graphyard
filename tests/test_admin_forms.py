@@ -135,3 +135,38 @@ def test_view_only_config_display_fails_closed_for_non_object_config(db):
     model_admin = admin.site._registry[MetricCollectionSpec]
 
     assert model_admin.config_redacted(spec) == "********"
+
+
+def test_view_only_page_has_one_config_row_and_survives_lone_surrogates(
+    client, django_user_model
+):
+    spec = MetricCollectionSpec.objects.create(
+        name="ha spec surrogate",
+        spec_type=MetricCollectionSpecType.HOME_ASSISTANT_SENSOR,
+        config={"entity_id": "sensor.\ud800", "access_token": SYNTHETIC_SECRET},
+    )
+    client.force_login(_view_only_staff(django_user_model))
+
+    response = client.get(f"/admin/graphyard/metriccollectionspec/{spec.pk}/change/")
+
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert body.count("field-config_redacted") == 1
+    assert SYNTHETIC_SECRET not in body
+
+
+def test_falsy_but_present_secrets_are_masked(db):
+    spec = MetricCollectionSpec.objects.create(
+        name="falsy secret",
+        spec_type=MetricCollectionSpecType.HOME_ASSISTANT_SENSOR,
+        config={"basic_password": 0, "token": False, "password": "", "api_key": None},
+    )
+
+    form = MetricCollectionSpecAdminForm(instance=spec)
+
+    assert form.initial["config"] == {
+        "basic_password": "********",
+        "token": "********",
+        "password": "",
+        "api_key": None,
+    }

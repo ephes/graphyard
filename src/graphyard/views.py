@@ -326,8 +326,9 @@ def _parse_metrics_payload(payload: object) -> list[MetricPoint]:
         if any(len(key) > 256 or len(value) > 256 for key, value in tags.items()):
             raise _parse_error(f"Metric at index {idx} has overlong tag key or value")
         if any(_is_reserved_influx_tag_key(key) for key in tags):
-            # InfluxDB owns these keys; one such point would fail the whole
-            # batch write and turn the ingest heartbeat CRITICAL (HTTP 503).
+            # InfluxDB owns `time` and `_` keys: one such point could fail the
+            # whole batch write (heartbeat CRITICAL, HTTP 503). The client
+            # library silently drops an empty key, losing that tag.
             raise _parse_error(
                 f"Metric at index {idx} has a reserved tag key "
                 "(empty, 'time' or starting with '_')"

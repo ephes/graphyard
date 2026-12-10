@@ -874,9 +874,10 @@ Other metric/dimension strings, tag keys and stringified tag values are limited
 to 256 characters.
 Tag keys that InfluxDB reserves or cannot store are rejected with `400`: an empty
 key, `time`, and any key starting with `_` (such as `_field` or `_measurement`).
-Written as-is, one such tag would fail the whole InfluxDB batch, which turns the
-`metric_ingest` heartbeat CRITICAL and answers `503`; as a parse rejection it
-sets the heartbeat to WARNING like any other malformed payload. The check
+Written as-is, a `time` or `_` key could fail the whole InfluxDB batch, which
+turns the `metric_ingest` heartbeat CRITICAL and answers `503`, and the client
+library silently dropped an empty key with its value. As a parse rejection each
+of them sets the heartbeat to WARNING like any other malformed payload. The check
 matches exact, case-sensitive keys (`Time` and `field_` stay ordinary tags) and
 applies only to `POST /v1/metrics`; collection specs (the Rust agent, or the
 Python executor on a rollback) write their configured tags through the shared
@@ -900,7 +901,8 @@ Security note: metric collection `config` values are stored in SQLite and may co
 keys for existing specs, but secrets are still plaintext at rest in the DB for MVP.
 A staff account with only the view permission for collection specs sees the same
 masked copy as a read-only "Config" row; a config that is not a JSON object is
-shown as `********` as a whole.
+shown as `********` as a whole. Every known secret key with a value other than
+`null` or an empty string is masked, including numbers such as `0`.
 
 ### Registry bookkeeping for metric batches
 
