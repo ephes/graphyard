@@ -1029,8 +1029,8 @@ summary. A full scan exits 1 if any evaluation failed and 0 otherwise, including
 when there are no enabled conditions. A condition reporting
 warning or critical after a successful evaluation is not a command failure.
 With `--condition-id N`, a successful evaluation exits 0. A failed evaluation,
-or an ID without an enabled condition (missing, disabled, zero, negative or
-outside the signed 64-bit range) exits 1.
+or an ID without an enabled condition (missing, disabled, or outside the
+signed 64-bit range) exits 1.
 Targeted runs report their own outcome and leave the global `condition_evaluator` heartbeat and
 its timestamps untouched. Only full scans update that heartbeat.
 

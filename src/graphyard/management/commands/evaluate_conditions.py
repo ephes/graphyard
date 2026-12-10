@@ -17,7 +17,7 @@ class Command(BaseCommand):
         condition_id: int | None = options.get("condition_id")
 
         # SQLite stores signed 64-bit IDs; larger values cannot match a row.
-        if condition_id is not None and not -(2**63) <= condition_id < 2**63:
+        if condition_id is not None and not -(2**63) <= int(condition_id) < 2**63:
             raise CommandError("No matching enabled condition.")
 
         run = evaluate_conditions_once(condition_id=condition_id)

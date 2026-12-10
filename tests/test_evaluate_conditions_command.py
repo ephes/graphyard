@@ -87,3 +87,12 @@ def test_empty_full_scan_succeeds():
     stdout = StringIO()
     call_command("evaluate_conditions", stdout=stdout)
     assert stdout.getvalue().strip() == "Condition evaluation completed (0)."
+
+
+@pytest.mark.django_db
+def test_targeted_call_command_accepts_a_string_id(monkeypatch):
+    active = ConditionDefinition.objects.create(name="active", metric_name="test")
+    monkeypatch.setattr("graphyard.influx.query_condition_window", lambda *a, **k: [])
+    stdout = StringIO()
+    call_command("evaluate_conditions", condition_id=str(active.pk), stdout=stdout)
+    assert stdout.getvalue().strip() == "Condition evaluation completed (1)."
