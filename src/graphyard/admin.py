@@ -41,11 +41,12 @@ def _redact_url_credentials(value: str, mask: str) -> str:
     if "://" not in value:
         return value
     try:
-        parts = urlsplit(value)
+        # Collectors strip surrounding whitespace before they use a URL.
+        parts = urlsplit(value.strip())
     except ValueError:
+        parts = None
+    if parts is None or not parts.netloc:
         return mask  # Fail closed: an unparsable URL may still carry secrets.
-    if not parts.netloc:
-        return value
     netloc = parts.netloc
     if "@" in netloc:
         netloc = f"{mask}@{netloc.rsplit('@', 1)[1]}"

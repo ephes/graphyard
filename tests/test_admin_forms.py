@@ -183,7 +183,11 @@ def test_view_only_config_masks_credentials_inside_urls(db):
         config={
             "url": f"https://probe:{SYNTHETIC_SECRET}@example.test/health"
             f"?token={SYNTHETIC_SECRET}&{SYNTHETIC_SECRET}#{SYNTHETIC_SECRET}",
-            "nested": [{"base_url": f"http://[::1@{SYNTHETIC_SECRET}"}],
+            "nested": [
+                {"base_url": f"http://[::1@{SYNTHETIC_SECRET}"},
+                {"base_url": f"\u00a0https://u:{SYNTHETIC_SECRET}@ha.test/?t=1 "},
+                {"base_url": f"://{SYNTHETIC_SECRET}@"},
+            ],
             "subject_id": "plain_value",
         },
     )
@@ -195,5 +199,9 @@ def test_view_only_config_masks_credentials_inside_urls(db):
     assert shown["url"] == (
         "https://********@example.test/health?token=********&********#********"
     )
-    assert shown["nested"] == [{"base_url": "********"}]
+    assert shown["nested"] == [
+        {"base_url": "********"},
+        {"base_url": "https://********@ha.test/?t=********"},
+        {"base_url": "********"},
+    ]
     assert shown["subject_id"] == "plain_value"
