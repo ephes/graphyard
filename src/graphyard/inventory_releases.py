@@ -4,14 +4,16 @@ import asyncio
 import json
 import logging
 import re
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cache, partial
+from pathlib import Path
 from time import monotonic
+from urllib.parse import parse_qsl, urlencode
 
 import httpx
-from django.db import transaction
+from django.db import connections, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 from packaging.version import Version
@@ -241,12 +243,41 @@ def _existing_source_change(row, definition):
     return None
 
 
+@contextmanager
+def _plan_connection(alias):
+    db = connections[alias]
+    if db.vendor != "sqlite" or db.connection is not None or db.is_in_memory_db():
+        yield
+        return
+
+    # A normal first connection may create the file or switch it to WAL.
+    name = str(db.settings_dict["NAME"])
+    if name.startswith("file:"):
+        uri, _, query = name.partition("?")
+        params = dict(parse_qsl(query, keep_blank_values=True))
+    else:
+        uri, params = Path(name).absolute().as_uri(), {}
+    params["mode"] = "ro"
+    preview = db.copy()
+    preview.settings_dict.update(
+        NAME=f"{uri}?{urlencode(params)}", GRAPHYARD_READ_ONLY=True
+    )
+    connections[alias] = preview
+    try:
+        yield
+    finally:
+        connections[alias] = db
+        preview.close()
+
+
 def plan_registry(registry):
     rows = InventoryRelease.objects.filter(
         Q(enabled=True) | Q(source_id__in=registry)
     ).only("source_id", "enabled", "definition")
     changes = dict.fromkeys(registry, "new")
-    for row in rows:
+    with _plan_connection(rows.db):
+        current = list(rows)
+    for row in current:
         key = row.source_id
         if key not in registry:
             changes[key] = "removed"

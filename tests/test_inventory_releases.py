@@ -1,8 +1,9 @@
 import asyncio
 import fcntl
 import json
+import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from functools import partial
 from datetime import timedelta
 from unittest.mock import Mock
@@ -12,7 +13,7 @@ import httpx
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import OperationalError, connection
+from django.db import OperationalError, connection, connections
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -545,6 +546,34 @@ def test_command_check_is_read_only_and_lock_prevents_parallel_refresh(
     refresh.assert_not_called()
     call_command("refresh_inventory_releases", file=policy)
     refresh.assert_called_once()
+
+
+def test_command_plan_preserves_file_journal_mode(tmp_path, settings):
+    if connection.vendor != "sqlite":
+        pytest.skip("SQLite journal mode")
+    settings.GRAPHYARD_SQLITE_JOURNAL_MODE = "WAL"
+    db_path = tmp_path / "sources.sqlite3"
+    policy = tmp_path / "sources.json"
+    policy.write_text("[]")
+    original = connections["default"]
+    db = original.copy()
+    db.settings_dict["NAME"] = db_path
+    connections["default"] = db
+    try:
+        # Planning against a missing database must not create it.
+        with pytest.raises(OperationalError):
+            call_command("refresh_inventory_releases", file=policy, plan=True)
+        assert not db_path.exists()
+
+        with closing(sqlite3.connect(db_path)) as seed:
+            seed.executescript("\n".join(original.connection.iterdump()))
+            assert seed.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+        call_command("refresh_inventory_releases", file=policy, plan=True)
+    finally:
+        connections["default"] = original
+        db.close()
+    with closing(sqlite3.connect(db_path)) as probe:
+        assert probe.execute("PRAGMA journal_mode").fetchone() == ("delete",)
 
 
 def test_command_plan_matches_registry_refresh(tmp_path, settings, monkeypatch, capsys):
