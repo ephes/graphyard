@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The logged-in start page (`/`) shows which condition fires and why, so an
+  operator no longer has to read the JSON API or the admin after a Nyxmon alert
+  on the `/v1/conditions` summary. A new Conditions card lists the enabled
+  conditions most severe first (critical, warning, then the rest, each by
+  name), at most 200 with "Showing N of M", with status, last value, age of the
+  last evaluation, message and a link to `/v1/conditions/<id>`. A Pipelines
+  card shows the heartbeat state of `metric_ingest`, `metric_collectors` and
+  `condition_evaluator`; when the evaluator is warning or critical a banner
+  marks the condition statuses as possibly stale. Hosts, services, conditions
+  and heartbeats are read in one database snapshot with a fixed number of
+  queries. The JSON APIs are unchanged; anonymous requests still redirect to
+  the login page.
 - The direct sender probe (`just test-inventory-sender`) no longer needs an
   ops-library checkout. By default it takes `send`, `emit`, `collect`,
   `outbox` and `publish` from the sibling ops-deploy checkout

@@ -73,6 +73,41 @@
       padding: 0.5rem 0;
       vertical-align: top;
     }
+    .wide {
+      grid-column: 1 / -1;
+    }
+    .status {
+      display: inline-block;
+      border-radius: 6px;
+      padding: 0.05rem 0.45rem;
+      font-size: 0.8rem;
+      font-weight: bold;
+      text-transform: uppercase;
+      background: #dcfce7;
+      color: #166534;
+    }
+    .status-warning {
+      background: #fef3c7;
+      color: #92400e;
+    }
+    .status-critical {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+    .banner {
+      border: 1px solid #f59e0b;
+      border-radius: 8px;
+      background: #fffbeb;
+      padding: 0.5rem 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .muted {
+      color: #64748b;
+      font-size: 0.9rem;
+    }
+    td.message {
+      overflow-wrap: anywhere;
+    }
     a {
       color: #0369a1;
       text-decoration: none;
@@ -95,8 +130,70 @@
       </form>
     </div>
   </div>
-  <p>Host and service catalog with Grafana link-outs.</p>
+  <p>Pipeline state, active conditions, and the host and service catalog with Grafana link-outs.</p>
   <div class="grid">
+    <section class="card wide" id="pipelines">
+      <h2>Pipelines</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Pipeline</th>
+            <th>Status</th>
+            <th>Last success</th>
+            <th>Message</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pipeline in pipelines %}
+          <tr>
+            <td>{{ pipeline.name }}</td>
+            <td><span class="status status-{{ pipeline.status }}">{{ pipeline.status }}</span></td>
+            <td>{{ pipeline.age|default:"-" }}</td>
+            <td class="message">{{ pipeline.message|default:"" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card wide" id="conditions">
+      <h2>Conditions</h2>
+      {% if conditions_maybe_stale %}
+      <p class="banner" role="alert">
+        The condition evaluator is <strong>{{ evaluator_status }}</strong>:
+        the condition statuses below may be stale.
+      </p>
+      {% endif %}
+      <p class="muted">
+        {% if conditions_truncated %}Showing {{ conditions|length }} of {{ condition_counts.total }} enabled conditions{% else %}{{ condition_counts.total }} enabled condition{{ condition_counts.total|pluralize }}{% endif %},
+        {{ condition_counts.critical }} critical, {{ condition_counts.warning }} warning; most severe first.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Condition</th>
+            <th>Last value</th>
+            <th>Evaluated</th>
+            <th>Message</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in conditions %}
+          <tr>
+            <td><span class="status status-{{ row.condition.status }}">{{ row.condition.status }}</span></td>
+            <td><a href="{% url 'graphyard:condition_detail' row.condition.id %}">{{ row.condition.name }}</a></td>
+            <td>{% if row.condition.last_value is None %}-{% else %}{{ row.condition.last_value|floatformat:"-3" }}{% endif %}</td>
+            <td>{% if row.age %}<span title="{{ row.condition.last_evaluated|date:'c' }}">{{ row.age }}</span>{% else %}never{% endif %}</td>
+            <td class="message">{{ row.condition.message }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="5">No enabled conditions.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
     <section class="card">
       <h2>Hosts</h2>
       <table>

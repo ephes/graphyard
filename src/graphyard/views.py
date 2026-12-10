@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import RequestDataTooBig
 from django.db import connection
 from django.db import DatabaseError, OperationalError, transaction
-from django.db.models import Count, F, Q
+from django.db.models import Case, Count, F, IntegerField, Q, Value, When
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils.cache import add_never_cache_headers
@@ -806,6 +806,9 @@ def condition_detail(request: HttpRequest, condition_id: int) -> JsonResponse:
     return response
 
 
+PIPELINE_NAMES = ("metric_ingest", "metric_collectors", "condition_evaluator")
+
+
 def _component_status_rank(status: str) -> int:
     if status == StatusLevel.CRITICAL:
         return 3
@@ -898,7 +901,7 @@ def health(request: HttpRequest) -> JsonResponse:
     now = timezone.now()
 
     database_component: dict[str, object]
-    pipeline_names = ("metric_ingest", "metric_collectors", "condition_evaluator")
+    pipeline_names = PIPELINE_NAMES
     # Resolve the lazy session login before the snapshot: on PostgreSQL the
     # snapshot is READ ONLY, and Django may write the session while resolving it
     # (flush on a stale auth hash, key rotation on a fallback secret).
@@ -998,19 +1001,95 @@ def health(request: HttpRequest) -> JsonResponse:
     )
 
 
+# The operator page lists at most this many enabled conditions; the most
+# severe ones come first, so a truncated list never hides a firing condition
+# behind an OK one.
+INDEX_CONDITION_LIMIT = 200
+
+_CONDITION_SEVERITY = Case(
+    When(status=StatusLevel.CRITICAL, then=Value(0)),
+    When(status=StatusLevel.WARNING, then=Value(1)),
+    default=Value(2),
+    output_field=IntegerField(),
+)
+
+
+def _format_age(seconds: int | None) -> str | None:
+    if seconds is None:
+        return None
+    if seconds < 0:
+        return "in the future"
+    for unit_seconds, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if seconds >= unit_seconds:
+            return f"{seconds // unit_seconds}{unit} ago"
+    return f"{seconds}s ago"
+
+
+def _condition_row(condition: ConditionDefinition, now: datetime) -> dict[str, object]:
+    age_seconds = None
+    if condition.last_evaluated is not None:
+        age_seconds = int((now - condition.last_evaluated).total_seconds())
+    return {"condition": condition, "age": _format_age(age_seconds)}
+
+
 @never_cache
 @login_required
 def host_service_index(request: HttpRequest) -> HttpResponse:
-    hosts = (
-        HostRegistry.objects.filter(enabled=True, services__enabled=True)
-        .distinct()
-        .order_by("host_id")
-    )
-    services = ServiceRegistry.objects.filter(enabled=True).select_related("host")
+    now = timezone.now()
+    # One read snapshot: hosts, services, conditions and pipeline heartbeats
+    # on the page come from the same committed state. login_required has
+    # resolved the session before the snapshot starts.
+    with read_snapshot():
+        hosts = list(
+            HostRegistry.objects.filter(enabled=True, services__enabled=True)
+            .distinct()
+            .order_by("host_id")
+        )
+        services = list(
+            ServiceRegistry.objects.filter(enabled=True).select_related("host")
+        )
+        enabled_conditions = ConditionDefinition.objects.filter(enabled=True)
+        condition_counts = enabled_conditions.aggregate(
+            total=Count("pk"),
+            critical=Count("pk", filter=Q(status=StatusLevel.CRITICAL)),
+            warning=Count("pk", filter=Q(status=StatusLevel.WARNING)),
+        )
+        conditions = list(
+            enabled_conditions.annotate(severity=_CONDITION_SEVERITY).order_by(
+                "severity", "name"
+            )[:INDEX_CONDITION_LIMIT]
+        )
+        heartbeats = {
+            heartbeat.name: heartbeat
+            for heartbeat in PipelineHeartbeat.objects.filter(name__in=PIPELINE_NAMES)
+        }
+
+    pipelines = []
+    for name in PIPELINE_NAMES:
+        component = _heartbeat_component(heartbeats.get(name), now)
+        age_seconds = component["age_seconds"]
+        pipelines.append(
+            {
+                "name": name,
+                "status": component["status"],
+                "message": component["message"],
+                "age": _format_age(
+                    age_seconds if isinstance(age_seconds, int) else None
+                ),
+            }
+        )
+    evaluator_status = pipelines[PIPELINE_NAMES.index("condition_evaluator")]["status"]
 
     context = {
         "hosts": hosts,
         "services": services,
         "grafana_base_url": settings.GRAFANA_BASE_URL,
+        "conditions": [_condition_row(condition, now) for condition in conditions],
+        "condition_counts": condition_counts,
+        "conditions_truncated": condition_counts["total"] > len(conditions),
+        "pipelines": pipelines,
+        "evaluator_status": evaluator_status,
+        "conditions_maybe_stale": evaluator_status
+        in (StatusLevel.WARNING, StatusLevel.CRITICAL),
     }
     return render(request, "graphyard/index.html", context)

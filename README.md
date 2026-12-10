@@ -4,6 +4,17 @@ Graphyard is a Django-based metrics platform MVP.
 
 It ingests metrics into InfluxDB with canonical subject/source/collector dimensions, evaluates derived conditions for Nyxmon polling, and provides a small host/service index with Grafana links.
 
+The logged-in start page (`/`) also shows the operator view behind Nyxmon's
+alert on the `/v1/conditions` summary: a Pipelines card with the heartbeat state
+of `metric_ingest`, `metric_collectors` and `condition_evaluator`, and a
+Conditions card with the enabled conditions, most severe first (critical,
+warning, then the rest, each by name), capped at 200 rows with "Showing N of M".
+Each row shows status, last value, the age of the last evaluation, the message
+and a link to `/v1/conditions/<id>`. When the condition evaluator heartbeat is
+warning or critical, a banner marks every condition status as possibly stale.
+The page reads hosts, services, conditions and heartbeats in one database
+snapshot. The JSON APIs are unchanged.
+
 ## Software inventory pilot
 
 See [push inventory](docs/inventory.md) for host-bound reporting, private inventory
