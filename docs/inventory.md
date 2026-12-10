@@ -333,7 +333,8 @@ WSGI routes in a fresh private SQLite FULL database on loopback. It never loads
 the normal application settings or `.env`, never touches an existing DB, and
 requires no Vector binary. `--ops-deploy /path/to/ops-deploy` selects another
 checkout; `--library /path/to/ops-library` still runs the legacy
-`roles/software_estate/files` in place. A missing or incomplete source fails the
+`roles/software_estate/files` in place. A missing or incomplete source (any of
+the five modules) fails the
 probe before Django is configured and is recorded in `result.json`.
 The probe uses synthetic reports and short-lived local credentials. It removes
 its credential file and stops its listeners on completion, retaining private

@@ -38,7 +38,8 @@ def sender_files(args, root):
     """Return the directory the sender is imported and run from."""
     if args.library is not None:
         files = args.library.resolve() / "roles/software_estate/files"
-        require((files / "send.py").is_file(), "Direct sender source required")
+        for name in SENDER_MODULES:
+            require((files / f"{name}.py").is_file(), "Direct sender source required")
         return files
     source = args.ops_deploy.resolve() / OPS_DEPLOY_SENDER
     for name in SENDER_MODULES:

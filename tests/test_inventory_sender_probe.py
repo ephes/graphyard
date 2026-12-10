@@ -101,9 +101,13 @@ def test_incomplete_ops_deploy_source_stages_nothing(tmp_path):
 def test_library_option_still_runs_the_role_files_in_place(tmp_path):
     files = tmp_path / "library/roles/software_estate/files"
     files.mkdir(parents=True)
-    (files / "send.py").touch()
+    for name in probe.SENDER_MODULES:
+        (files / f"{name}.py").touch()
     args = SimpleNamespace(library=tmp_path / "library", ops_deploy=None)
     assert probe.sender_files(args, tmp_path / "artifacts") == files.resolve()
+    (files / "outbox.py").unlink()
+    with pytest.raises(probe.ProbeFailure, match="Direct sender source required"):
+        probe.sender_files(args, tmp_path / "artifacts")
 
 
 def test_ops_deploy_and_library_are_exclusive(tmp_path, monkeypatch, capsys):
