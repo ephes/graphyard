@@ -53,7 +53,7 @@ def test_conditions_sorted_by_severity_then_name(operator_client):
     _condition("a-ok", "ok")
     _condition("z-warning", "warning")
     _condition("m-critical", "critical", last_value=0.0004, message="disk at 97%")
-    _condition("b-warning", "warning")
+    _condition("b-warning", "warning", last_value=1e-190)
     _condition("aa-disabled-critical", "critical", enabled=False)
 
     response = operator_client.get(reverse("graphyard:index"))
@@ -67,6 +67,7 @@ def test_conditions_sorted_by_severity_then_name(operator_client):
     critical = ConditionDefinition.objects.get(name="m-critical")
     assert f'href="/v1/conditions/{critical.id}"' in html
     assert "0.0004" in html
+    assert "1e-190" in html
     assert "disk at 97%" in html
     assert response.context["condition_counts"] == {
         "total": 4,

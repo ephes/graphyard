@@ -1,4 +1,4 @@
-<!doctype html>
+{% load l10n %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -183,7 +183,7 @@
           <tr>
             <td><span class="status status-{{ row.condition.status }}">{{ row.condition.status }}</span></td>
             <td><a href="{% url 'graphyard:condition_detail' row.condition.id %}">{{ row.condition.name }}</a></td>
-            <td>{% if row.condition.last_value is None %}-{% else %}{{ row.condition.last_value }}{% endif %}</td>
+            <td>{% if row.condition.last_value is None %}-{% else %}{{ row.condition.last_value|unlocalize }}{% endif %}</td>
             <td>{% if row.age %}<span title="{{ row.condition.last_evaluated|date:'c' }}">{{ row.age }}</span>{% else %}never{% endif %}</td>
             <td class="message">{{ row.condition.message }}</td>
           </tr>
