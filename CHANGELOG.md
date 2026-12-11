@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- granian 2.8.10, the first line with CPython 3.15 wheels: the web app runs
+  Python 3.15.3 in production. granian 2.8 needs `net.ipv4.tcp_migrate_req`
+  only with more than one worker; the unit runs one. The Rust agent fixtures
+  stay generated under the CI's Python 3.12: CPython 3.14+ words some
+  datetime and JSON errors differently.
+
 - The Django and Rust condition commands and fleet heartbeat report how many
   successful evaluations were published or superseded during the run.
 

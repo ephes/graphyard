@@ -370,7 +370,11 @@ def test_within_limit_syntax_error_keeps_the_decoder_message():
 
     with pytest.raises(unifi_json.json.JSONDecodeError) as excinfo:
         unifi_json.decode_unifi_json(b'{"meta":{"rc":"ok",}}')
-    assert "property name" in str(excinfo.value)
+    # The interpreter's own message, whose wording differs between CPython
+    # releases (3.15: "Illegal trailing comma before end of object").
+    with pytest.raises(unifi_json.json.JSONDecodeError) as stdlib:
+        unifi_json.json.loads('{"meta":{"rc":"ok",}}')
+    assert str(excinfo.value) == str(stdlib.value)
 
 
 BIG = b"9" * 5000
