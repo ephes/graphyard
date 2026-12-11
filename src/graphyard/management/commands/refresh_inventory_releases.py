@@ -18,6 +18,24 @@ from graphyard.inventory_releases import (
 MAX_REGISTRY_BYTES = 1024 * 1024
 
 
+def read_registry(path):
+    """Return at most MAX_REGISTRY_BYTES + 1 bytes of the registry file.
+
+    Unbuffered, so the file is never read past that bound; a loop covers short
+    reads.
+    """
+    chunks = []
+    remaining = MAX_REGISTRY_BYTES + 1
+    with path.open("rb", buffering=0) as stream:
+        while remaining:
+            chunk = stream.read(remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+    return b"".join(chunks)
+
+
 class Command(BaseCommand):
     help = "Refresh explicitly registered public release metadata; never connect to inventory hosts."
 
@@ -36,8 +54,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         try:
-            with options["file"].open("rb") as stream:
-                raw = stream.read(MAX_REGISTRY_BYTES + 1)
+            raw = read_registry(options["file"])
             if len(raw) > MAX_REGISTRY_BYTES:
                 raise CommandError("Invalid release registry: exceeds 1 MiB")
             data = json.loads(raw, object_pairs_hook=unique_release_object)

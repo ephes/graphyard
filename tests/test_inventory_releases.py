@@ -4,9 +4,9 @@ import json
 import sqlite3
 import time
 from contextlib import closing, contextmanager
-from functools import partial
-from io import BytesIO
 from datetime import timedelta
+from functools import partial
+from io import RawIOBase
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -527,15 +527,33 @@ def test_version_page_projects_release_evidence_once_per_source(
 
 
 def test_command_bounds_registry_read(tmp_path, monkeypatch):
-    policy = tmp_path / "sources.json"
     limit = 1024 * 1024
-    stream = BytesIO(b" " * (limit + 10))
-    read = Mock(wraps=stream.read)
-    monkeypatch.setattr(stream, "read", read)
-    monkeypatch.setattr(type(policy), "open", lambda self, mode: stream)
+
+    class EndlessShortReads(RawIOBase):
+        served = 0
+
+        def readable(self):
+            return True
+
+        def readinto(self, buffer):
+            size = min(len(buffer), 4096)
+            buffer[:size] = b" " * size
+            self.served += size
+            return size
+
+    stream = EndlessShortReads()
+    opened = []
+
+    def fake_open(self, mode="r", buffering=-1):
+        opened.append((mode, buffering))
+        return stream
+
+    policy = tmp_path / "sources.json"
+    monkeypatch.setattr(type(policy), "open", fake_open)
     with pytest.raises(CommandError, match="exceeds 1 MiB"):
         call_command("refresh_inventory_releases", file=policy, check=True)
-    read.assert_called_once_with(limit + 1)
+    assert opened == [("rb", 0)]
+    assert stream.served == limit + 1
 
 
 @pytest.mark.parametrize(
