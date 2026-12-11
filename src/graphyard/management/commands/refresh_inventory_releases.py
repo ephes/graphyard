@@ -7,7 +7,15 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from graphyard.inventory_releases import definitions, plan_registry, refresh
+from graphyard.inventory_releases import (
+    DuplicateReleaseMember,
+    definitions,
+    plan_registry,
+    refresh,
+    unique_release_object,
+)
+
+MAX_REGISTRY_BYTES = 1024 * 1024
 
 
 class Command(BaseCommand):
@@ -28,12 +36,22 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         try:
-            raw = options["file"].read_bytes()
-            if len(raw) > 1024 * 1024:
-                raise ValueError("Registry too large")
-            data = json.loads(raw)
+            with options["file"].open("rb") as stream:
+                raw = stream.read(MAX_REGISTRY_BYTES + 1)
+            if len(raw) > MAX_REGISTRY_BYTES:
+                raise CommandError("Invalid release registry: exceeds 1 MiB")
+            data = json.loads(raw, object_pairs_hook=unique_release_object)
             registry = definitions(data)
-        except (OSError, ValueError, TypeError) as exc:
+        except DuplicateReleaseMember as exc:
+            field = (
+                f" {exc.key}"
+                if exc.key in {"kind", "project", "targets", "name"}
+                else ""
+            )
+            raise CommandError(
+                f"Invalid release registry: duplicate field{field}"
+            ) from exc
+        except (OSError, ValueError, TypeError, RecursionError) as exc:
             raise CommandError("Invalid release registry") from exc
         if options["check"]:
             self.stdout.write("Release registry valid; no requests or database changes")

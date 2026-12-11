@@ -107,11 +107,17 @@ def stable(value):
     return value
 
 
-def _unique_release_object(pairs):
+class DuplicateReleaseMember(ValueError):
+    def __init__(self, key):
+        super().__init__("Duplicate release response member")
+        self.key = key
+
+
+def unique_release_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("Duplicate release response member")
+            raise DuplicateReleaseMember(key)
         result[key] = value
     return result
 
@@ -189,7 +195,7 @@ def fetch(client, definition, *, runner, deadline=None):
     try:
         data = json.loads(
             raw,
-            object_pairs_hook=_unique_release_object,
+            object_pairs_hook=unique_release_object,
             parse_constant=_reject_release_constant,
         )
     except RecursionError as exc:

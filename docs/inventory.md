@@ -573,6 +573,10 @@ just manage refresh_inventory_releases --file /etc/graphyard/inventory-releases.
 just manage refresh_inventory_releases --file /etc/graphyard/inventory-releases.json
 ```
 
+All three modes accept registry files up to and including 1 MiB. Each JSON
+field may appear only once per object, including within a target. Remove the
+repeated field before retrying. Rejection precedes database access and lookups.
+
 `--check` validates the file alone. `--plan` also reads the current database
 and lists changed source IDs, including which cached evidence the refresh will
 clear. Both previews skip lookups and leave the cache, generation and refresh

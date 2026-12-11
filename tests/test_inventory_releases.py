@@ -5,6 +5,7 @@ import sqlite3
 import time
 from contextlib import closing, contextmanager
 from functools import partial
+from io import BytesIO
 from datetime import timedelta
 from unittest.mock import Mock
 from uuid import uuid4
@@ -523,6 +524,56 @@ def test_version_page_projects_release_evidence_once_per_source(
     assert parsed_versions.count("not-a-version") == 1
     assert "3.0" not in parsed_versions
     assert source_url.call_count == 3
+
+
+def test_command_bounds_registry_read(tmp_path, monkeypatch):
+    policy = tmp_path / "sources.json"
+    limit = 1024 * 1024
+    stream = BytesIO(b" " * (limit + 10))
+    read = Mock(wraps=stream.read)
+    monkeypatch.setattr(stream, "read", read)
+    monkeypatch.setattr(type(policy), "open", lambda self, mode: stream)
+    with pytest.raises(CommandError, match="exceeds 1 MiB"):
+        call_command("refresh_inventory_releases", file=policy, check=True)
+    read.assert_called_once_with(limit + 1)
+
+
+@pytest.mark.parametrize(
+    "mode", [[], ["--check"], ["--plan"]], ids=["refresh", "check", "plan"]
+)
+@pytest.mark.parametrize("case", ["project", "name", "oversize", "exact_limit"])
+def test_command_registry_admission(tmp_path, settings, monkeypatch, mode, case):
+    settings.BASE_DIR = tmp_path
+    fetch = Mock(return_value="1.0")
+    monkeypatch.setattr(releases, "fetch", fetch)
+    assert releases.refresh([definition()]).complete
+    generation = releases.InventoryReleaseRegistry.objects.get(pk=1).generation
+    before = list(InventoryRelease.objects.values())
+    fetch.reset_mock()
+
+    policy = tmp_path / "sources.json"
+    raw = json.dumps([definition(project="replacement")]).encode()
+    if case in {"project", "name"}:
+        key = json.dumps(case).encode()
+        raw = raw.replace(key + b":", key + b': "ignored", ' + key + b":")
+        error = f"duplicate field {case}"
+    else:
+        raw = raw.ljust(1024 * 1024 + (case == "oversize"), b" ")
+        error = "exceeds 1 MiB"
+    policy.write_bytes(raw)
+
+    if case == "exact_limit":
+        call_command("refresh_inventory_releases", *mode, file=policy)
+        if not mode:
+            fetch.assert_called_once()
+            assert InventoryRelease.objects.get(pk="pypi:replacement").version == "1.0"
+            return
+    else:
+        with pytest.raises(CommandError, match=error):
+            call_command("refresh_inventory_releases", *mode, file=policy)
+    fetch.assert_not_called()
+    assert releases.InventoryReleaseRegistry.objects.get(pk=1).generation == generation
+    assert list(InventoryRelease.objects.values()) == before
 
 
 def test_command_check_is_read_only_and_lock_prevents_parallel_refresh(

@@ -10,6 +10,9 @@
   stay generated under the CI's Python 3.12: CPython 3.14+ words some
   datetime and JSON errors differently.
 
+- All `refresh_inventory_releases` modes reject repeated JSON fields and
+  enforce the 1 MiB registry limit while reading, before accessing the cache.
+
 - The Django and Rust condition commands and fleet heartbeat report how many
   successful evaluations were published or superseded during the run.
 
