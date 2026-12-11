@@ -563,8 +563,10 @@ Previously stored errors are not rewritten by this change.
 
 The one-shot condition command and the fleet-wide `condition_evaluator`
 heartbeat count successful evaluations as `published` when the result was
-stored and `superseded` when the condition was edited, disabled or deleted,
-or an equally recent or newer attempt already published. A superseded result
+stored and `superseded` when, at publication time, the condition no longer
+matched the evaluated definition (an edit of an evaluated field, disabling or
+deletion; a rename alone still publishes) or an equally recent or newer
+attempt already published. A superseded result
 preserves the successful exit and heartbeat status of an otherwise healthy run.
 The heartbeat's `evaluated` count equals `published + superseded + failed`.
 A stored failure diagnostic counts only toward `failed`. Targeted commands

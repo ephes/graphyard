@@ -143,7 +143,8 @@ would write to InfluxDB is appended to `PATH` as a framed batch: a
 commit trailer. Queries still go to InfluxDB.
 
 An empty Rust condition sweep writes an OK liveness heartbeat with
-`evaluated=0`, `failed=0` and `no_work=1` in its details. It refreshes
+`evaluated=0`, `failed=0`, `published=0`, `superseded=0` and `no_work=1`
+in its details. It refreshes
 `updated_at` and preserves the last successful evaluation time, leaving it
 unset on a fresh database. The sweep exits successfully.
 
