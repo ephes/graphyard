@@ -1304,8 +1304,11 @@ File-backed databases log it at warning level.
 
 ## Validation Commands
 
-After `uv sync --frozen`, check the server environment with
-`uv run --frozen python -m django --version`. The current lock installs Django 6.0.11.
+After the deploy's `uv sync --python 3.15.3`, check the server environment with
+`.venv/bin/python -m django --version` in the site. Do not use `uv run` or a
+plain `uv sync` there: they follow `.python-version` (3.12, for local
+development and CI) and would replace the venv. The current lock installs
+Django 6.0.11.
 
 The uv-managed development toolchain locks filelock 4.3.3 and virtualenv
 21.16.0 to address their known advisories in developer tooling (both reach the

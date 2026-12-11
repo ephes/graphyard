@@ -4,7 +4,9 @@
 
 - granian 2.8.10, the first line with CPython 3.15 wheels: the web app runs
   Python 3.15.3 in production. granian 2.8 needs `net.ipv4.tcp_migrate_req`
-  only with more than one worker; the unit runs one. The Rust agent fixtures
+  only with more than one worker; the unit runs one. Django 6.0.11 stays: it does not list Python 3.15 (Django 6.1.3 is the
+  first that does); the suite passes on 3.15.3, and Django sites on 5.2 and 6.0
+  run on 3.15.2 since November. The Rust agent fixtures
   stay generated under the CI's Python 3.12: CPython 3.14+ words some
   datetime and JSON errors differently.
 
