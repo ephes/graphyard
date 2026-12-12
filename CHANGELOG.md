@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `revoke_ingest_token` uses the issuance writer or explicit `--database` alias
+  and rechecks token identity and enablement before recording revocation.
+
 - granian 2.8.10, the first line with CPython 3.15 wheels: the web app runs
   Python 3.15.3 in production. granian 2.8 needs `net.ipv4.tcp_migrate_req`
   only with more than one worker; the unit runs one. Django 6.0.11 stays: it does not list Python 3.15 (Django 6.1.3 is the

@@ -276,3 +276,40 @@ def test_issuance_conflict_is_private_and_rolls_back(stage, entrypoint, monkeypa
     assert IngestToken.objects.values().get() == original
     old.refresh_from_db()
     assert old.check_token(old_secret)
+
+
+@pytest.mark.django_db
+def test_revoke_requires_matching_id_and_name():
+    first = IngestToken.objects.create(name="first", token_hash="test")
+    second = IngestToken.objects.create(name="second", token_hash="test")
+    before = list(IngestToken.objects.values())
+    output = io.StringIO()
+    with pytest.raises(CommandError, match="No matching enabled token found"):
+        call_command(
+            "revoke_ingest_token", id=first.pk, name=second.name, stdout=output
+        )
+    assert list(IngestToken.objects.values()) == before
+    assert output.getvalue() == ""
+
+
+@pytest.mark.django_db
+def test_rotation_between_revoke_lookup_and_update(monkeypatch):
+    from django.db.models.query import QuerySet
+
+    create_token("original")
+    old = IngestToken.objects.get()
+    update = QuerySet.update
+    rotated_rows = []
+
+    def rotate_then_update(rows, **values):
+        create_token("original", rotate=True)
+        rotated_rows.extend(IngestToken.objects.values())
+        return update(rows, **values)
+
+    monkeypatch.setattr(QuerySet, "update", rotate_then_update)
+    output = io.StringIO()
+    with pytest.raises(CommandError, match="No matching enabled token found"):
+        call_command("revoke_ingest_token", name=old.name, stdout=output)
+    assert len(rotated_rows) == 2
+    assert list(IngestToken.objects.values()) == rotated_rows
+    assert output.getvalue() == ""

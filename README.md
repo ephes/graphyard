@@ -251,6 +251,12 @@ just manage revoke_ingest_token --id 1
 just manage revoke_ingest_token --name macmini
 ```
 
+Revocation uses the same write router as issuance. Use `--database ALIAS` to
+select the writer explicitly. Supply both `--id` and `--name` to require a
+match on both. If the selected token is renamed, rotated or already revoked
+before the update, the command reports `No matching enabled token found` and
+preserves the original revocation time.
+
 The revocation receipt shows the numeric token ID and escapes C0/DEL/C1 controls
 in the stored name as visible `\xNN` text, just like the audit reports.
 
