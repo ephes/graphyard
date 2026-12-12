@@ -94,3 +94,27 @@ def test_split_inventory_router_refused_before_queries(
     monkeypatch.setattr(router, "routers", [SplitRouter()])
     with django_assert_num_queries(0), pytest.raises(CommandError, match="database"):
         call_command("create_inventory_credential", host="synthetic")
+
+
+@pytest.mark.django_db(databases=["default", "secondary"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_revocation_uses_selected_writer(monkeypatch, explicit):
+    class ReplicaRouter(SecondaryRouter):
+        def db_for_read(self, model, **hints):
+            return "default"
+
+    monkeypatch.setattr(router, "routers", [ReplicaRouter()])
+    writer = "default" if explicit else "secondary"
+    other = "secondary" if explicit else "default"
+    target = IngestToken.objects.using(writer).create(name="target", token_hash="test")
+    neighbor = IngestToken.objects.using(other).create(
+        pk=target.pk, name="neighbor", token_hash="test"
+    )
+    output = StringIO()
+    args = ["--database", writer] if explicit else []
+    call_command("revoke_ingest_token", *args, name="target", stdout=output)
+    target.refresh_from_db(using=writer)
+    neighbor.refresh_from_db(using=other)
+    assert not target.enabled and target.revoked_at is not None
+    assert neighbor.enabled and neighbor.revoked_at is None
+    assert output.getvalue() == f"Revoked token id={target.pk} name=target\n"
