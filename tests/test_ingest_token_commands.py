@@ -313,3 +313,44 @@ def test_rotation_between_revoke_lookup_and_update(monkeypatch):
     assert len(rotated_rows) == 2
     assert list(IngestToken.objects.values()) == rotated_rows
     assert output.getvalue() == ""
+
+
+@pytest.mark.django_db
+def test_revoke_by_id_refuses_an_empty_name():
+    IngestToken.objects.create(name="other", token_hash="test")
+    before = list(IngestToken.objects.values())
+    output = io.StringIO()
+    with pytest.raises(CommandError, match="No matching enabled token found"):
+        call_command(
+            "revoke_ingest_token", f"--id={before[0]['id']}", "--name=", stdout=output
+        )
+    assert list(IngestToken.objects.values()) == before
+    assert output.getvalue() == ""
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("interleaved", ["renamed", "revoked"])
+def test_revoke_rechecks_name_and_enablement(interleaved, monkeypatch):
+    from django.db.models.query import QuerySet
+
+    token = IngestToken.objects.create(name="original", token_hash="test")
+    changes = (
+        {"name": "other"}
+        if interleaved == "renamed"
+        else {"enabled": False, "revoked_at": token.created_at}
+    )
+    update = QuerySet.update
+    changed_rows = []
+
+    def change_then_update(rows, **values):
+        update(IngestToken.objects.filter(pk=token.pk), **changes)
+        changed_rows.extend(IngestToken.objects.values())
+        return update(rows, **values)
+
+    monkeypatch.setattr(QuerySet, "update", change_then_update)
+    output = io.StringIO()
+    with pytest.raises(CommandError, match="No matching enabled token found"):
+        call_command("revoke_ingest_token", id=token.pk, stdout=output)
+    assert len(changed_rows) == 1
+    assert list(IngestToken.objects.values()) == changed_rows
+    assert output.getvalue() == ""

@@ -29,7 +29,8 @@ class Command(BaseCommand):
         queryset = enabled
         if token_id is not None:
             queryset = queryset.filter(id=token_id)
-        if name:
+        if name is not None:
+            # An empty --name next to --id must not match, not be ignored.
             queryset = queryset.filter(name=name)
 
         token = queryset.values_list("pk", "name").first()
