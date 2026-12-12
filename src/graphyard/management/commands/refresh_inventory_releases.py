@@ -2,6 +2,7 @@ import json
 import os
 import stat
 import fcntl
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from django.conf import settings
@@ -36,6 +37,29 @@ def read_registry(path):
     return b"".join(chunks)
 
 
+@contextmanager
+def refresh_lock():
+    fd = os.open(
+        settings.BASE_DIR / ".inventory-releases.lock",
+        os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+        0o600,
+    )
+    with os.fdopen(fd, "r+") as lock:
+        info = os.fstat(lock.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+            or info.st_mode & 0o077
+        ):
+            raise CommandError("Unsafe release refresh lock")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise CommandError("Release refresh already running") from exc
+        yield
+
+
 class Command(BaseCommand):
     help = "Refresh explicitly registered public release metadata; never connect to inventory hosts."
 
@@ -53,6 +77,11 @@ class Command(BaseCommand):
         parser.add_argument("--force", action="store_true")
 
     def handle(self, *args, **options):
+        preview = options["check"] or options["plan"]
+        with nullcontext() if preview else refresh_lock():
+            self.run_registry(options)
+
+    def run_registry(self, options):
         try:
             raw = read_registry(options["file"])
             if len(raw) > MAX_REGISTRY_BYTES:
@@ -87,25 +116,7 @@ class Command(BaseCommand):
                     effect = " (disable source and retain cached evidence)"
                 self.stdout.write(f"{change} {key}{effect}")
             return
-        fd = os.open(
-            settings.BASE_DIR / ".inventory-releases.lock",
-            os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
-            0o600,
-        )
-        with os.fdopen(fd, "r+") as lock:
-            info = os.fstat(lock.fileno())
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.geteuid()
-                or info.st_nlink != 1
-                or info.st_mode & 0o077
-            ):
-                raise CommandError("Unsafe release refresh lock")
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise CommandError("Release refresh already running") from exc
-            result = refresh(data, force=options["force"])
+        result = refresh(data, force=options["force"])
         state = "completed" if result.complete else "incomplete"
         self.stdout.write(
             f"Release refresh {state}; {result.failures} failed sources; "

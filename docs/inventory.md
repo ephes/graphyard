@@ -564,7 +564,9 @@ index age. No Debian epoch/revision is compared to a GitHub semantic version.
 A weekly systemd oneshot can run as the existing Graphyard account. It needs only
 public HTTPS access and its existing database rights, no producer access. Refreshes
 are serialized by a private `.inventory-releases.lock` next to the Django database;
-rsync must exclude that lock from both deletion and replacement. To review a registry
+rsync must exclude that lock from both deletion and replacement. A writer acquires
+the lock before opening the registry file and holds it through validation and
+refresh. A read or validation failure releases the lock for the next invocation. To review a registry
 edit on the Graphyard host, run the following in order:
 
 ```sh

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Release refreshes lock before reading the registry so a delayed writer cannot
+  restore an older source list or overwrite newer version evidence.
+
 - `revoke_ingest_token` uses the issuance writer or explicit `--database` alias
   and rechecks token identity and enablement before recording revocation.
 

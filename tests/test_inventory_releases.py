@@ -617,6 +617,62 @@ def test_command_check_is_read_only_and_lock_prevents_parallel_refresh(
     refresh.assert_called_once()
 
 
+def test_delayed_writer_reads_replaced_registry_after_newer_refresh(
+    tmp_path, settings, monkeypatch
+):
+    settings.BASE_DIR = tmp_path
+    old_source = cache(version="1.0")
+    policy = tmp_path / "sources.json"
+    policy.write_text(json.dumps([definition()]))
+    replacement = tmp_path / "next.json"
+    replacement.write_text(json.dumps([definition(project="flask")]))
+
+    def handler(request):
+        project = request.url.path.split("/")[2]
+        return httpx.Response(
+            200,
+            json={
+                "info": {"name": project, "version": "2.0", "yanked": False},
+                "urls": [{"yanked": False}],
+            },
+        )
+
+    factory = httpx.AsyncClient
+    monkeypatch.setattr(
+        releases.httpx,
+        "AsyncClient",
+        lambda **kw: factory(transport=httpx.MockTransport(handler), **kw),
+    )
+    flock = fcntl.flock
+
+    def run_newer_writer_before_lock(lock, operation):
+        # Pause the first invocation at lock admission. Finish the second one
+        # on the same connection so the ordering needs no timing or threads.
+        monkeypatch.setattr(fcntl, "flock", flock)
+        replacement.replace(policy)
+        call_command("refresh_inventory_releases", file=policy)
+        flock(lock, operation)
+
+    monkeypatch.setattr(fcntl, "flock", run_newer_writer_before_lock)
+    call_command("refresh_inventory_releases", file=policy)
+    old_source.refresh_from_db()
+    assert (old_source.enabled, old_source.version) == (False, "1.0")
+    new_source = InventoryRelease.objects.get(pk="pypi:flask")
+    assert (new_source.enabled, new_source.version) == (True, "2.0")
+
+
+@pytest.mark.parametrize("invalid", [False, True], ids=["missing", "invalid"])
+def test_failed_registry_load_releases_writer_lock(tmp_path, settings, invalid):
+    settings.BASE_DIR = tmp_path
+    policy = tmp_path / "sources.json"
+    if invalid:
+        policy.write_text("{}")
+    with pytest.raises(CommandError, match="Invalid release registry"):
+        call_command("refresh_inventory_releases", file=policy)
+    policy.write_text("[]")
+    call_command("refresh_inventory_releases", file=policy)
+
+
 def test_command_plan_preserves_file_journal_mode(tmp_path, settings):
     if connection.vendor != "sqlite":
         pytest.skip("SQLite journal mode")
