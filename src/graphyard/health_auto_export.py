@@ -22,6 +22,17 @@ HEALTH_BUCKET = "graphyard_health"
 # InfluxDB 2 limits a string field to 64 KiB. Canonical JSON is ASCII.
 RECORD_FIELD_SIZE = 32 * 1024
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+SAMPLE_TIME_KEYS = (
+    "date",
+    "start",
+    "startDate",
+    "end",
+    "endDate",
+    "sleepStart",
+    "sleepEnd",
+    "inBedStart",
+    "inBedEnd",
+)
 logger = logging.getLogger(__name__)
 
 
@@ -110,7 +121,12 @@ def _metric_points(metric: dict[str, Any]) -> list[Point]:
         timestamp = _timestamp(sample[time_key])
         # An export may contain several different samples from one source in
         # the same second. Only identical samples should share an Influx key.
-        identity = _canonical({**sample, time_key: timestamp.isoformat()})
+        identity_fields = dict(sample)
+        for key in SAMPLE_TIME_KEYS:
+            if key != time_key and sample.get(key) not in (None, ""):
+                identity_fields[key] = _timestamp(sample[key]).isoformat()
+        identity_fields[time_key] = timestamp.isoformat()
+        identity = _canonical(identity_fields)
         point = (
             Point("health_metric")
             .tag("metric", name)

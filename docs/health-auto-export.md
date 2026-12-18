@@ -34,15 +34,21 @@ und [JSON-Format](https://help.healthyapps.dev/en/health-auto-export/export-form
 - Der Empfänger verwendet `GRAPHYARD_HEALTH_EXPORT_TOKEN`. Ohne Token bleibt
   der Endpunkt deaktiviert. Der Deploy lädt das Token aus dem SOPS-Key
   `health_export_token`. Die HTTPS-Route erlaubt nur festgelegte
-  Quellnetze und reicht den Bearer-Header an Graphyard weiter.
+  Quellnetze und reicht den Bearer-Header an Graphyard weiter. Der
+  reguläre Deploy legt den Bucket an. Bei eigenem InfluxDB-Betrieb den
+  Bucket vor der Aktivierung anlegen und dem konfigurierten `INFLUX_TOKEN`
+  Schreibzugriff darauf geben.
 - Der Endpunkt beantwortet erfolgreiche POSTs mit HTTP 204. Fehler enthalten
   nur allgemeine Statusmeldungen. HTTP 503 bedeutet, dass InfluxDB die
   Speicherung nicht bestätigen konnte. Derselbe Export lässt sich erneut
   senden. Der Empfänger akzeptiert bis zu 4 MiB pro JSON-Request.
 - `health_metric` verwendet den Messzeitpunkt, den Metriknamen, die Einheit
-  und eine aus dem Sample gebildete Kennung. Auch verschiedene Messwerte
+  und eine aus dem Sample gebildete Kennung. Datumsfelder werden dafür
+  nach UTC normalisiert. Auch verschiedene Messwerte
   aus derselben Sekunde bleiben erhalten. Geänderte Zusammenfassungen
-  gelten als neue Samples. `health_workout` verwendet die Startzeit und
+  gelten als neue Samples. Die Kennung belegt eine Influx-Serie je Sample.
+  Flux-Abfragen können nach den benötigten Dimensionen neu gruppieren,
+  etwa mit `group(columns: ["metric", "units", "_field"])`. `health_workout` verwendet die Startzeit und
   die Workout-ID, bei älteren Exporten ersatzweise eine Kennung aus Name
   und Zeitraum. InfluxDB aktualisiert Punkte mit derselben Identität.
 - Gängige numerische Messfelder stehen direkt als Float zur Verfügung,

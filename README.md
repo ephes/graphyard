@@ -73,6 +73,7 @@ workout ingestion and iPhone setup.
     usage/registry writes. Duplicate diagnostics give the object member position,
     never the key or value; NDJSON rejection counters include all nonempty lines.
     Repeated records in arrays remain supported.
+- `POST /v1/health-auto-export` private Apple Health metrics and workouts
 - `GET /v1/conditions`
 - `GET /v1/conditions/<id>`
 - `GET /v1/health`

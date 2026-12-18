@@ -182,3 +182,32 @@ def test_influx_failure_is_retryable_and_redacted(client, monkeypatch, caplog):
     assert TOKEN not in caplog.text
     assert "echoed value" not in caplog.text
     assert "42.5" not in caplog.text
+
+
+def test_same_sleep_sample_sent_from_another_timezone(client, writes):
+    sample = {
+        "date": DATE,
+        "start": DATE,
+        "endDate": "2026-01-03 14:45:16 +0100",
+        "qty": 0.5,
+        "value": "Core",
+    }
+    shifted = {
+        **sample,
+        "date": "2026-01-03 08:15:16 -0500",
+        "start": "2026-01-03 08:15:16 -0500",
+        "endDate": "2026-01-03 08:45:16 -0500",
+    }
+    for reading in (sample, shifted):
+        assert (
+            push(
+                client,
+                {"data": {"metrics": [{"name": "sleep_analysis", "data": [reading]}]}},
+            ).status_code
+            == 204
+        )
+
+    first, second = (body.split(" ", 2) for _, body in writes)
+    assert first[0] == second[0]
+    assert first[-1].endswith(" 1767446116000000000")
+    assert second[-1].endswith(" 1767446116000000000")
