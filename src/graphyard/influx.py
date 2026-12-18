@@ -506,19 +506,24 @@ def _query_flux_tables(flux: str):
     return parser.table_list()
 
 
-def _write_batch(points: list[Point]) -> None:
+def write_influx_points(points: list[Point], *, bucket: str) -> None:
+    """Write prepared InfluxDB points using the shared bounded transport."""
     asyncio.run(
         _v2_exchange(
             "write",
             {
                 "org": settings.INFLUX_ORG,
-                "bucket": settings.INFLUX_BUCKET,
+                "bucket": bucket,
                 "precision": "ns",
             },
             "\n".join(p.to_line_protocol() for p in points).encode(),
             write=True,
         )
     )
+
+
+def _write_batch(points: list[Point]) -> None:
+    write_influx_points(points, bucket=settings.INFLUX_BUCKET)
 
 
 def _ensure_utc(ts: datetime) -> datetime:

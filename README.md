@@ -59,6 +59,11 @@ fence. Skipped unchanged sources retain their observation times. An
 incomplete command reports skipped counts and exits unsuccessfully.
 See [release cache policy](docs/inventory.md) for transport limits.
 
+## Apple Health
+
+See [Health Auto Export](docs/health-auto-export.md) for private metric and
+workout ingestion and iPhone setup.
+
 ## MVP Scope
 
 - `POST /v1/metrics` authenticated ingest (bearer token)

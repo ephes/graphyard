@@ -1,0 +1,53 @@
+# Health Auto Export
+
+Graphyard empfängt Apple-Health-Metriken und Workouts per REST und schreibt
+sie in den separaten InfluxDB-Bucket `graphyard_health`. Der bestehende
+Monitoring-Datenpfad bleibt getrennt. Es gibt keinen Export an die Work-App,
+Home Assistant oder ein Sprachmodell.
+
+## App einrichten
+
+1. In Health Auto Export Premium den gewünschten Lesezugriff auf Apple Health
+   erlauben. Zwei Automationen vom Typ **REST API** anlegen. Als Datentyp einmal
+   **Health Metrics** und einmal **Workouts** wählen. Für die Withings-Waage
+   unter den Metriken **Body Mass** auswählen.
+2. In beiden Automationen die URL
+   `https://graphyard.home.xn--wersdrfer-47a.de/v1/health-auto-export` und unter
+   **HTTP Headers** den Schlüssel `Authorization` mit dem Wert
+   `Bearer <persönliches Token>` eintragen. Das iPhone erreicht die URL im
+   Heimnetz oder über Tailscale.
+3. **JSON**, **Version 2**, **Sync Frequency** von **1 Stunde** und
+   **Date Range** auf **Default** setzen. Das überlappende Fenster umfasst
+   gestern und heute. Für Metriken **Summarize Data** ausschalten. **Batch
+   Requests** für große Exporte einschalten. **Include Workout Metrics** nach
+   Bedarf einschalten und **Include Route Data** auswählen, wenn auch
+   GPS-Koordinaten gespeichert werden sollen.
+4. Beide Automationen aktivieren und iOS **Background App Refresh** erlauben.
+   iOS entscheidet, wann der Hintergrundlauf tatsächlich stattfindet. Für
+   längere Lücken gibt es **Manual Upload** mit einem eigenen Datumsbereich.
+
+[REST-API-Anleitung der App](https://help.healthyapps.dev/en/health-auto-export/automations/rest-api/)
+und [JSON-Format](https://help.healthyapps.dev/en/health-auto-export/export-format/)
+
+## Betrieb und Datenformat
+
+- Der Empfänger verwendet `GRAPHYARD_HEALTH_EXPORT_TOKEN`. Ohne Token bleibt
+  der Endpunkt deaktiviert. Der Deploy lädt das Token aus dem SOPS-Key
+  `health_export_token`. Die HTTPS-Route erlaubt nur festgelegte
+  Quellnetze und reicht den Bearer-Header an Graphyard weiter.
+- Der Endpunkt beantwortet erfolgreiche POSTs mit HTTP 204. Fehler enthalten
+  nur allgemeine Statusmeldungen. HTTP 503 bedeutet, dass InfluxDB die
+  Speicherung nicht bestätigen konnte. Derselbe Export lässt sich erneut
+  senden. Der Empfänger akzeptiert bis zu 4 MiB pro JSON-Request.
+- `health_metric` verwendet den Messzeitpunkt, den Metriknamen, die Einheit
+  und eine aus dem Sample gebildete Kennung. Auch verschiedene Messwerte
+  aus derselben Sekunde bleiben erhalten. Geänderte Zusammenfassungen
+  gelten als neue Samples. `health_workout` verwendet die Startzeit und
+  die Workout-ID, bei älteren Exporten ersatzweise eine Kennung aus Name
+  und Zeitraum. InfluxDB aktualisiert Punkte mit derselben Identität.
+- Gängige numerische Messfelder stehen direkt als Float zur Verfügung,
+  darunter `qty`, `min`, `avg` und `max`. Workouts haben die Felder
+  `name` und `duration` in Sekunden. Das vollständige Sample oder Workout
+  lässt sich aus `record_0` bis `record_<record_chunks - 1>` in dieser
+  Reihenfolge als JSON zusammensetzen. Dazu gehören optionale Trainingsreihen,
+  Ereignisse und Routen.

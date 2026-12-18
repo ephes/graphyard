@@ -1,0 +1,205 @@
+"""Private, write-only REST receiver for Health Auto Export JSON."""
+
+from datetime import UTC, datetime
+from hashlib import sha256
+from hmac import compare_digest
+import json
+import logging
+import math
+from typing import Any
+
+from django.conf import settings
+from django.http import HttpRequest, HttpResponse, JsonResponse, UnreadablePostError
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+from influxdb_client import Point
+
+from .influx import write_influx_points
+
+MAX_BODY_BYTES = 4 * 1024 * 1024
+HEALTH_BUCKET = "graphyard_health"
+# InfluxDB 2 limits a string field to 64 KiB. Canonical JSON is ASCII.
+RECORD_FIELD_SIZE = 32 * 1024
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+logger = logging.getLogger(__name__)
+
+
+def _object(value: object) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError
+    return value
+
+
+def _array(value: object) -> list[Any]:
+    if not isinstance(value, list):
+        raise ValueError
+    return value
+
+
+def _tag_text(value: object, *, optional: bool = False) -> str:
+    if optional and value in (None, ""):
+        return ""
+    if not isinstance(value, str) or not value.strip() or len(value) > 256:
+        raise ValueError
+    if not value.isprintable():
+        raise ValueError
+    return value
+
+
+def _timestamp(value: object) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError
+    try:
+        # The app's usual format has a space before its numeric UTC offset.
+        timestamp = datetime.strptime(value, "%Y-%m-%d %H:%M:%S %z")
+    except ValueError:
+        timestamp = datetime.fromisoformat(value)
+    if timestamp.tzinfo is None:
+        raise ValueError
+    utc = timestamp.astimezone(UTC)
+    delta = utc - EPOCH
+    nanos = (delta.days * 86400 + delta.seconds) * 10**9 + delta.microseconds * 1000
+    if not -9223372036854775806 <= nanos <= 9223372036854775806:
+        raise ValueError
+    return utc
+
+
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _identity(serialized: str) -> str:
+    return sha256(serialized.encode("ascii")).hexdigest()
+
+
+def _record(point: Point, serialized: str) -> Point:
+    # Each record stays a single Influx point, even when a workout has a long
+    # route. The count delimits the current record after a shorter replacement.
+    count = (len(serialized) + RECORD_FIELD_SIZE - 1) // RECORD_FIELD_SIZE
+    point.field("record_chunks", count)
+    for index in range(count):
+        start = index * RECORD_FIELD_SIZE
+        point.field(f"record_{index}", serialized[start : start + RECORD_FIELD_SIZE])
+    return point
+
+
+def _finite_number(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError
+    return number
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError
+    return result
+
+
+def _metric_points(metric: dict[str, Any]) -> list[Point]:
+    name = _tag_text(metric["name"])
+    units = _tag_text(metric.get("units"), optional=True)
+    points = []
+    for item in _array(metric["data"]):
+        sample = _object(item)
+        time_key = next(
+            (key for key in ("date", "start", "startDate") if key in sample), "date"
+        )
+        timestamp = _timestamp(sample[time_key])
+        # An export may contain several different samples from one source in
+        # the same second. Only identical samples should share an Influx key.
+        identity = _canonical({**sample, time_key: timestamp.isoformat()})
+        point = (
+            Point("health_metric")
+            .tag("metric", name)
+            .tag("units", units)
+            .tag("sample_id", _identity(identity))
+            .time(timestamp)
+        )
+        for field in ("qty", "Min", "Avg", "Max", "systolic", "diastolic"):
+            value = sample.get(field)
+            if type(value) in (int, float):
+                point.field(field.lower(), _finite_number(str(value)))
+        points.append(_record(point, _canonical(sample)))
+    return points
+
+
+def _workout_point(workout: dict[str, Any]) -> Point:
+    name = _tag_text(workout["name"])
+    start = _timestamp(workout["start"])
+    end = _timestamp(workout["end"])
+    if end < start:
+        raise ValueError
+    duration = workout.get("duration", (end - start).total_seconds())
+    if type(duration) not in (int, float):
+        raise ValueError
+    # Legacy exports may omit the app's workout ID.
+    workout_id = _tag_text(workout.get("id"), optional=True) or _identity(
+        _canonical([name, start.isoformat(), end.isoformat()])
+    )
+    point = (
+        Point("health_workout")
+        .tag("workout_id", workout_id)
+        .field("name", name)
+        .field("duration", _finite_number(str(duration)))
+        .time(start)
+    )
+    return _record(point, _canonical(workout))
+
+
+def _decode_points(body: bytes) -> list[Point]:
+    export = json.loads(
+        body.decode("utf-8"),
+        parse_float=_finite_number,
+        parse_constant=_finite_number,
+        object_pairs_hook=_unique_object,
+    )
+    data = _object(_object(export)["data"])
+    if data.keys() - {"metrics", "workouts"}:
+        raise ValueError
+    points = []
+    for metric in _array(data.get("metrics", [])):
+        points.extend(_metric_points(_object(metric)))
+    points.extend(
+        _workout_point(_object(workout)) for workout in _array(data.get("workouts", []))
+    )
+    return points
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def ingest(request: HttpRequest) -> HttpResponse:
+    token: str = settings.GRAPHYARD_HEALTH_EXPORT_TOKEN
+    if not token:
+        return HttpResponse(status=404)
+    scheme, _, supplied = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not compare_digest(
+        supplied.encode("utf-8"), token.encode("utf-8")
+    ):
+        return JsonResponse(
+            {"error": "invalid health export credential"},
+            status=401,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if request.content_type != "application/json":
+        return JsonResponse({"error": "application/json required"}, status=415)
+
+    try:
+        body = request.read(MAX_BODY_BYTES + 1)
+        if len(body) > MAX_BODY_BYTES:
+            return JsonResponse({"error": "health export too large"}, status=413)
+        points = _decode_points(body)
+    except (ValueError, KeyError, OverflowError, RecursionError, UnreadablePostError):
+        return JsonResponse({"error": "invalid health export"}, status=400)
+
+    if points:
+        try:
+            write_influx_points(points, bucket=HEALTH_BUCKET)
+        except Exception:
+            # Influx failure diagnostics can echo submitted line protocol.
+            logger.warning("Health export storage failed")
+            return JsonResponse({"error": "health storage unavailable"}, status=503)
+    return HttpResponse(status=204)

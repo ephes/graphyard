@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Accept Health Auto Export metrics and workouts at `POST /v1/health-auto-export`
+  with a dedicated bearer token and idempotent writes to the private
+  `graphyard_health` InfluxDB bucket. See [app setup](docs/health-auto-export.md).
+
 - Release refreshes lock before reading the registry so a delayed writer cannot
   restore an older source list or overwrite newer version evidence.
 

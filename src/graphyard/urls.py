@@ -1,11 +1,12 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
 
-from . import inventory, views
+from . import health_auto_export, inventory, views
 
 app_name = "graphyard"
 
 urlpatterns = [
+    path("v1/health-auto-export", health_auto_export.ingest, name="health_auto_export"),
     path("v1/inventory", inventory.ingest, name="inventory_ingest"),
     path("v1/inventory/status", inventory.status, name="inventory_status"),
     path("inventory/", inventory.index, name="inventory_index"),

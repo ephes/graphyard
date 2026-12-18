@@ -1,0 +1,184 @@
+import json
+import logging
+
+import pytest
+from influxdb_client.rest import ApiException
+
+from graphyard import influx
+
+
+URL = "/v1/health-auto-export"
+TOKEN = "fixture_" * 5
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+DATE = "2026-01-03 14:15:16 +0100"
+
+
+@pytest.fixture(autouse=True)
+def health_export(settings):
+    settings.GRAPHYARD_HEALTH_EXPORT_TOKEN = TOKEN
+    settings.INFLUX_BUCKET = "ordinary_metrics"
+    settings.INFLUX_ORG = "fixture_org"
+
+
+@pytest.fixture
+def writes(monkeypatch):
+    captured = []
+
+    async def exchange(path, params, body, *, write):
+        assert path == "write" and write
+        captured.append((params, body.decode()))
+
+    monkeypatch.setattr(influx, "_v2_exchange", exchange)
+    return captured
+
+
+def push(client, payload, headers=HEADERS):
+    return client.post(URL, payload, content_type="application/json", headers=headers)
+
+
+def test_same_export_uses_same_influx_keys(client, writes):
+    payload = {
+        "data": {
+            "metrics": [
+                {
+                    "name": "body_mass",
+                    "units": "kg",
+                    "data": [
+                        {"qty": 42.5, "date": DATE, "source": "Fictional scale"},
+                        {"qty": 43.5, "date": DATE, "source": "Fictional scale"},
+                    ],
+                },
+                {
+                    "name": "heart_rate",
+                    "units": "count/min",
+                    "data": [{"Min": 50, "Avg": 60, "Max": 70, "date": DATE}],
+                },
+                {
+                    "name": "sleep_analysis",
+                    "units": "hr",
+                    "data": [{"startDate": DATE, "value": "Core", "qty": 0.5}],
+                },
+            ],
+            "workouts": [
+                {
+                    "id": "550e8400-e29b-41d4-a716-446655440000",
+                    "name": "Running",
+                    "start": DATE,
+                    "end": "2026-01-03 14:45:16 +0100",
+                    "duration": 1800,
+                    "heartRateData": [{"date": DATE, "Avg": 60, "units": "count/min"}],
+                    "route": [{"timestamp": DATE, "latitude": 1.5, "longitude": 2.5}],
+                }
+            ],
+        }
+    }
+
+    assert push(client, payload).status_code == 204
+    assert push(client, payload).status_code == 204
+    assert writes[0] == writes[1]
+    params, body = writes[0]
+    assert params == {
+        "org": "fixture_org",
+        "bucket": "graphyard_health",
+        "precision": "ns",
+    }
+    mass_a, mass_b, heart, sleep, workout = body.splitlines()
+    assert mass_a.partition(" ")[0] != mass_b.partition(" ")[0]
+    assert "metric=body_mass" in mass_a and "qty=42.5" in mass_a
+    assert "avg=60" in heart and "metric=heart_rate" in heart
+    assert "metric=sleep_analysis" in sleep and "Core" in sleep
+    assert "workout_id=550e8400-e29b-41d4-a716-446655440000" in workout
+    assert (
+        "duration=1800" in workout
+        and "heartRateData" in workout
+        and "latitude" in workout
+    )
+    assert all(row.endswith(" 1767446116000000000") for row in body.splitlines())
+
+
+def test_retry_retains_legacy_workout_and_large_route(client, writes):
+    workout = {
+        "name": "Walking",
+        "start": DATE,
+        "end": "2026-01-03 14:45:16 +0100",
+        "route": [{"timestamp": DATE, "lat": 1.5, "lon": 2.5}] * 2000,
+    }
+    assert push(client, {"data": {"workouts": [workout]}}).status_code == 204
+    assert push(client, {"data": {"workouts": [workout]}}).status_code == 204
+    assert writes[0] == writes[1]
+    body = writes[0][1]
+    assert "duration=1800" in body and "record_1=" in body
+
+
+def test_access_requires_configured_dedicated_bearer(client, settings, writes):
+    assert push(client, "unread body", {}).status_code == 401
+    assert (
+        push(
+            client, "unread body", {"Authorization": "Bearer fixture_wrong"}
+        ).status_code
+        == 401
+    )
+    assert client.get(URL, headers=HEADERS).status_code == 405
+    settings.GRAPHYARD_HEALTH_EXPORT_TOKEN = ""
+    assert push(client, "unread body").status_code == 404
+    assert writes == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"data":{"metrics":[],"metrics":[]}}',
+        {"data": {"unrelated": [1]}},
+        {
+            "data": {
+                "metrics": [
+                    {"name": "body_mass", "data": [{"date": "unknown", "qty": 3}]}
+                ]
+            }
+        },
+        {
+            "data": {
+                "workouts": [{"name": "Walking", "start": DATE, "end": "yesterday"}]
+            }
+        },
+        '{"data":{"metrics":[{"name":"body_mass","data":[{"date":"2026-01-03T13:15:16Z","qty":NaN}]}]}}',
+        '{"data":{"metrics":[{"name":"body_mass","data":[{"date":"2026-01-03T13:15:16Z","qty":1e999}]}]}}',
+    ],
+)
+def test_malformed_exports_do_not_write(client, writes, payload):
+    response = push(client, payload)
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid health export"}
+    assert writes == []
+
+
+def test_empty_and_oversized_exports(client, writes, monkeypatch):
+    from graphyard import health_auto_export
+
+    assert push(client, {"data": {"metrics": []}}).status_code == 204
+    monkeypatch.setattr(health_auto_export, "MAX_BODY_BYTES", 32)
+    assert push(client, " " * 33).status_code == 413
+    assert (
+        client.post(URL, "{}", content_type="text/plain", headers=HEADERS).status_code
+        == 415
+    )
+    assert writes == []
+
+
+def test_influx_failure_is_retryable_and_redacted(client, monkeypatch, caplog):
+    async def exchange(*args, **kwargs):
+        raise ApiException(status=400, reason=f"echoed value and {TOKEN}")
+
+    monkeypatch.setattr(influx, "_v2_exchange", exchange)
+    payload = {
+        "data": {
+            "metrics": [{"name": "body_mass", "data": [{"date": DATE, "qty": 42.5}]}]
+        }
+    }
+    with caplog.at_level(logging.WARNING):
+        response = push(client, json.dumps(payload))
+    assert response.status_code == 503
+    assert response.json() == {"error": "health storage unavailable"}
+    assert TOKEN not in caplog.text
+    assert "echoed value" not in caplog.text
+    assert "42.5" not in caplog.text
