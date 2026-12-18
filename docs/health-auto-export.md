@@ -43,8 +43,8 @@ und [JSON-Format](https://help.healthyapps.dev/en/health-auto-export/export-form
   Speicherung nicht bestätigen konnte. Derselbe Export lässt sich erneut
   senden. Der Empfänger akzeptiert bis zu 4 MiB pro JSON-Request.
 - `health_metric` verwendet den Messzeitpunkt, den Metriknamen, die Einheit
-  und eine aus dem Sample gebildete Kennung. Datumsfelder werden dafür
-  nach UTC normalisiert. Auch verschiedene Messwerte
+  und eine aus dem Sample gebildete Kennung. Die bekannten Datumsfelder
+  direkt am Sample werden dafür nach UTC normalisiert. Auch verschiedene Messwerte
   aus derselben Sekunde bleiben erhalten. Geänderte Zusammenfassungen
   gelten als neue Samples. Die Kennung belegt eine Influx-Serie je Sample.
   Flux-Abfragen können nach den benötigten Dimensionen neu gruppieren,
