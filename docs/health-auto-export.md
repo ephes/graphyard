@@ -41,7 +41,9 @@ und [JSON-Format](https://help.healthyapps.dev/en/health-auto-export/export-form
 - Der Endpunkt beantwortet erfolgreiche POSTs mit HTTP 204. Fehler enthalten
   nur allgemeine Statusmeldungen. HTTP 503 bedeutet, dass InfluxDB die
   Speicherung nicht bestätigen konnte. Derselbe Export lässt sich erneut
-  senden. Der Empfänger akzeptiert bis zu 4 MiB pro JSON-Request.
+  senden. Für diesen Endpunkt wartet Graphyard bis zu 30 Sekunden auf
+  InfluxDB statt `INFLUX_TIMEOUT_MS`: Beim ersten Abgleich alter Daten legt
+  InfluxDB je Woche eine neue Shard an, was länger als 10 Sekunden dauern kann. Der Empfänger akzeptiert bis zu 4 MiB pro JSON-Request.
 - `health_metric` verwendet den Messzeitpunkt, den Metriknamen, die Einheit
   und eine aus dem Sample gebildete Kennung. Die bekannten Datumsfelder
   direkt am Sample werden dafür nach UTC normalisiert. Auch verschiedene Messwerte

@@ -15,10 +15,14 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from influxdb_client import Point
 
-from .influx import write_influx_points
+from .influx import WRITE_TOTAL_TIMEOUT_SECONDS, write_influx_points
 
 MAX_BODY_BYTES = 4 * 1024 * 1024
 HEALTH_BUCKET = "graphyard_health"
+# A first sync sends years of history; InfluxDB creates one shard per week of it
+# on first write, which can take longer than INFLUX_TIMEOUT_MS. Wait up to the
+# fixed write cap instead of answering 503 and having the phone resend.
+HEALTH_WRITE_TIMEOUT_SECONDS = WRITE_TOTAL_TIMEOUT_SECONDS
 # InfluxDB 2 limits a string field to 64 KiB. Canonical JSON is ASCII.
 RECORD_FIELD_SIZE = 32 * 1024
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -213,7 +217,11 @@ def ingest(request: HttpRequest) -> HttpResponse:
 
     if points:
         try:
-            write_influx_points(points, bucket=HEALTH_BUCKET)
+            write_influx_points(
+                points,
+                bucket=HEALTH_BUCKET,
+                timeout_seconds=HEALTH_WRITE_TIMEOUT_SECONDS,
+            )
         except Exception:
             # Influx failure diagnostics can echo submitted line protocol.
             logger.warning("Health export storage failed")

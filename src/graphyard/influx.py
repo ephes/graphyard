@@ -323,7 +323,12 @@ ERROR_DIAGNOSTIC_BYTES = 1024
 
 
 async def _v2_exchange(
-    path: str, params: dict[str, str], body: bytes, *, write: bool = False
+    path: str,
+    params: dict[str, str],
+    body: bytes,
+    *,
+    write: bool = False,
+    operation_timeout_seconds: float | None = None,
 ) -> bytes:
     # Keep lazy configuration validation and v3 development defaults.
     with _build_client() as config:
@@ -332,7 +337,9 @@ async def _v2_exchange(
     limit = WRITE_MAX_BODY_BYTES if write else FLUX_QUERY_MAX_BODY_BYTES
     total = WRITE_TOTAL_TIMEOUT_SECONDS if write else FLUX_QUERY_TOTAL_TIMEOUT_SECONDS
     label = "write" if write else "Flux"
-    operation_timeout = settings.INFLUX_TIMEOUT_MS / 1000 or None
+    operation_timeout = (
+        operation_timeout_seconds or settings.INFLUX_TIMEOUT_MS / 1000 or None
+    )
     Timeout(total=operation_timeout)  # preserve client timeout validation
     if operation_timeout is not None and operation_timeout * 1e9 >= 2**63:
         raise OverflowError("timestamp out of range for platform time_t")
@@ -506,8 +513,15 @@ def _query_flux_tables(flux: str):
     return parser.table_list()
 
 
-def write_influx_points(points: list[Point], *, bucket: str) -> None:
-    """Write prepared InfluxDB points using the shared bounded transport."""
+def write_influx_points(
+    points: list[Point], *, bucket: str, timeout_seconds: float | None = None
+) -> None:
+    """Write prepared InfluxDB points using the shared bounded transport.
+
+    ``timeout_seconds`` replaces ``INFLUX_TIMEOUT_MS`` for this write; the
+    fixed ``WRITE_TOTAL_TIMEOUT_SECONDS`` cap still applies.
+    """
+    kwargs = {"operation_timeout_seconds": timeout_seconds} if timeout_seconds else {}
     asyncio.run(
         _v2_exchange(
             "write",
@@ -518,6 +532,7 @@ def write_influx_points(points: list[Point], *, bucket: str) -> None:
             },
             "\n".join(p.to_line_protocol() for p in points).encode(),
             write=True,
+            **kwargs,
         )
     )
 

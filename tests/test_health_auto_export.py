@@ -24,8 +24,9 @@ def health_export(settings):
 def writes(monkeypatch):
     captured = []
 
-    async def exchange(path, params, body, *, write):
+    async def exchange(path, params, body, *, write, operation_timeout_seconds):
         assert path == "write" and write
+        assert operation_timeout_seconds == influx.WRITE_TOTAL_TIMEOUT_SECONDS
         captured.append((params, body.decode()))
 
     monkeypatch.setattr(influx, "_v2_exchange", exchange)
@@ -211,3 +212,22 @@ def test_same_sleep_sample_sent_from_another_timezone(client, writes):
     assert first[0] == second[0]
     assert first[-1].endswith(" 1767446116000000000")
     assert second[-1].endswith(" 1767446116000000000")
+
+
+def test_write_timeout_override_replaces_configured_timeout(settings, monkeypatch):
+    settings.INFLUX_URL = "http://influx.invalid:8086"
+    settings.INFLUX_TOKEN = "fixture-token"
+    settings.INFLUX_ORG = "fixture_org"
+    settings.INFLUX_TIMEOUT_MS = 10_000
+    seen = []
+
+    class Client:
+        def __init__(self, *, timeout, trust_env):
+            seen.append(timeout)
+            raise RuntimeError("stop before network")
+
+    monkeypatch.setattr(influx.httpx, "AsyncClient", Client)
+    for override in (None, 30.0):
+        with pytest.raises(RuntimeError):
+            influx.write_influx_points([], bucket="b", timeout_seconds=override)
+    assert seen == [10.0, 30.0]

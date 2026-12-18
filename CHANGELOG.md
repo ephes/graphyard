@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Health export writes wait up to 30 seconds for InfluxDB instead of
+  `INFLUX_TIMEOUT_MS`: a first sync of years of history makes InfluxDB create
+  one shard per week on first write, which took longer than 10 seconds and
+  answered 503.
+
 - Accept Health Auto Export metrics and workouts at `POST /v1/health-auto-export`
   with a dedicated bearer token and idempotent writes to the private
   `graphyard_health` InfluxDB bucket. See [app setup](docs/health-auto-export.md).
