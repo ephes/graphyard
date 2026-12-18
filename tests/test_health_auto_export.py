@@ -227,7 +227,7 @@ def test_write_timeout_override_replaces_configured_timeout(settings, monkeypatc
             raise RuntimeError("stop before network")
 
     monkeypatch.setattr(influx.httpx, "AsyncClient", Client)
-    for override in (None, 30.0):
+    for override in (None, 30.0, 0):
         with pytest.raises(RuntimeError):
             influx.write_influx_points([], bucket="b", timeout_seconds=override)
-    assert seen == [10.0, 30.0]
+    assert seen == [10.0, 30.0, None]

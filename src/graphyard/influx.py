@@ -337,9 +337,9 @@ async def _v2_exchange(
     limit = WRITE_MAX_BODY_BYTES if write else FLUX_QUERY_MAX_BODY_BYTES
     total = WRITE_TOTAL_TIMEOUT_SECONDS if write else FLUX_QUERY_TOTAL_TIMEOUT_SECONDS
     label = "write" if write else "Flux"
-    operation_timeout = (
-        operation_timeout_seconds or settings.INFLUX_TIMEOUT_MS / 1000 or None
-    )
+    if operation_timeout_seconds is None:
+        operation_timeout_seconds = settings.INFLUX_TIMEOUT_MS / 1000
+    operation_timeout = operation_timeout_seconds or None
     Timeout(total=operation_timeout)  # preserve client timeout validation
     if operation_timeout is not None and operation_timeout * 1e9 >= 2**63:
         raise OverflowError("timestamp out of range for platform time_t")
@@ -518,10 +518,15 @@ def write_influx_points(
 ) -> None:
     """Write prepared InfluxDB points using the shared bounded transport.
 
-    ``timeout_seconds`` replaces ``INFLUX_TIMEOUT_MS`` for this write; the
-    fixed ``WRITE_TOTAL_TIMEOUT_SECONDS`` cap still applies.
+    ``timeout_seconds`` replaces ``INFLUX_TIMEOUT_MS`` for this write (``0``
+    disables it, as there); the fixed ``WRITE_TOTAL_TIMEOUT_SECONDS`` cap
+    still applies.
     """
-    kwargs = {"operation_timeout_seconds": timeout_seconds} if timeout_seconds else {}
+    kwargs = (
+        {}
+        if timeout_seconds is None
+        else {"operation_timeout_seconds": timeout_seconds}
+    )
     asyncio.run(
         _v2_exchange(
             "write",
