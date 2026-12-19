@@ -29,6 +29,7 @@ Anmeldeversuch ein HTTP 403. Die Seite bietet ein leeres Formular mit
 aktuellem CSRF-Token an. Die Eingaben werden verworfen. Wenn die Prüfung
 der Herkunft fehlschlägt, führt ein Link zur Anmeldung zurück. Die Seite
 zeigt keine empfangenen Header oder internen Fehlermeldungen an.
+Das Ziel `/training/` aus der Anmelde-URL bleibt beim erneuten Versuch erhalten.
 
 Zur Prüfung ausschließlich erfundene, falsche Zugangsdaten verwenden.
 Ein gültiger Formularversand führt dann zu HTTP 200 mit einem Formularfehler.

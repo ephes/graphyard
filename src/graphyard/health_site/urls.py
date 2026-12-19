@@ -4,7 +4,7 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView, LogoutView
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
-from django.urls import path
+from django.urls import path, reverse
 from django.views.csrf import csrf_failure as default_csrf_failure
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
@@ -29,10 +29,13 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
                 "Das Formular ist ungültig oder abgelaufen. Bitte melde dich erneut an."
             )
         form = AuthenticationForm()
+    # Only retain the site's other destination, never a submitted redirect.
+    training = reverse("workouts")
+    next_page = training if request.GET.get("next") == training else ""
     return render(
         request,
         "login.html",
-        {"form": form, "csrf_error": message},
+        {"form": form, "csrf_error": message, "next": next_page},
         status=403,
     )
 

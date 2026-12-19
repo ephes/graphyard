@@ -131,6 +131,33 @@ def test_login_rejects_bad_origin_without_echo(browser, origin, site):
 
 
 @pytest.mark.django_db
+def test_login_retry_keeps_training_destination_only(browser, django_user_model, site):
+    login = "/login/?next=/training/"
+    fields = login_fields(browser.get(login))
+    fields["next"] = "https://foreign.example/"
+    browser.cookies.clear()
+    retry = browser.post(login, fields)
+    assert b'name="next" value="/training/"' in retry.content
+    assert b"foreign.example" not in retry.content
+    origin_error = browser.post(login, fields, HTTP_ORIGIN="null")
+    assert b'href="/login/?next=/training/"' in origin_error.content
+    external = browser.post(
+        "/login/?next=https://foreign.example/", fields, HTTP_ORIGIN="null"
+    )
+    assert b"foreign.example" not in external.content
+    assert b'href="/login/"' in external.content
+    django_user_model.objects.create_user(username="alice", password="fixture")
+    valid = dict(
+        login_fields(retry),
+        username="alice",
+        password="fixture",
+        next=retry.context["next"],
+    )
+    assert browser.post(login, valid).url == "/training/"
+    site.assert_not_called()
+
+
+@pytest.mark.django_db
 def test_login_is_separate(client, django_user_model):
     django_user_model.objects.create_user(username="alice", password="fixture")
     assert client.get("/login/").status_code == 200
