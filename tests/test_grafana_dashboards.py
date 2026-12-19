@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -245,6 +246,37 @@ def test_room_climate_dashboard_is_environment_sensor_only() -> None:
         if panel.get("targets") and "from(bucket:" in panel["targets"][0]["query"]
     }
     assert flux_uid == {"graphyard-influxdb-flux"}
+
+
+def test_room_climate_selector_windows_keep_one_schema_before_join() -> None:
+    """A selector window (last, first, min, max) keeps every column of the chosen row
+    (climate_attribute, source_entity_id, ...), so its tables differ and
+    InfluxDB 2.7's join() panics ("index out of range") unless the input is
+    reduced to one schema first. 2026-12-19: every Temperatur panel failed."""
+
+    dashboard_path = (
+        GRAFANA_DASHBOARDS_ROOT / "room-climate" / "graphyard-room-climate.json"
+    )
+    payload = json.loads(dashboard_path.read_text())
+    queries = [
+        target["query"]
+        for panel in _all_panels(payload["panels"])
+        for target in panel.get("targets", [])
+        if "from(bucket:" in target.get("query", "")
+    ]
+
+    selector_joins = 0
+    for query in queries:
+        for match in re.finditer(
+            r"aggregateWindow\([^)]*fn: (last|first|min|max)\b[^)]*\)", query
+        ):
+            rest = query[match.end() :]
+            assert rest.startswith(
+                '\n    |> keep(columns: ["_time", "_value", "entity_id"]), m: meta}'
+            ), query
+            selector_joins += 1
+    # Setpoints (Temperatur) and valve positions (Ventilstellung).
+    assert selector_joins == 2
 
 
 def test_flux_datasource_is_provisioned_with_the_env_token() -> None:

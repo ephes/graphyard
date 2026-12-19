@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Room Climate: every Temperatur panel showed "No data" with a red triangle
+  (`panic: runtime error: index out of range` from InfluxDB). The setpoint
+  window `aggregateWindow(fn: last)` keeps each chosen row's other columns, so
+  its tables differed and `join()` panicked. Setpoints and valve positions now
+  keep only `_time`, `_value` and `entity_id` before the join. Panel
+  descriptions say since when setpoints, valves and the new room sensors are
+  recorded; rooms without a valve sensor say so instead of "No data".
+
 - Health export writes wait up to 30 seconds for InfluxDB instead of
   `INFLUX_TIMEOUT_MS`: a first sync of years of history makes InfluxDB create
   one shard per week on first write, which took longer than 10 seconds and

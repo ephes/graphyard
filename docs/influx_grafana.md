@@ -119,7 +119,12 @@ Important compatibility note:
   state attributes and with it `last_updated`). Points written before the
   tags existed never win such a tie. Queries map every row to one schema
   before `sort()`: Grafana's Flux reader panics on sorted tables whose
-  columns differ (old points have no `area`/`friendly_name`). The `room` options follow
+  columns differ (old points have no `area`/`friendly_name`). Selector windows
+  (`aggregateWindow(fn: last)` for setpoints and valve positions) keep every
+  column of the chosen row (`climate_attribute`, `source_entity_id`, ...), so
+  they `keep()` only `_time`, `_value` and `entity_id` before `join()`:
+  InfluxDB 2.7's `join()` panics on tables whose columns differ ("index out of
+  range", the red triangle on every Temperatur panel until 2026-12-19). The `room` options follow
   the selected time range. Layout: an
   overview (current temperature per room from room sensors, else thermostats;
   the outdoor area from the hidden constant `outdoor_room`, default `Balkon`;
@@ -129,6 +134,18 @@ Important compatibility note:
   Temperature and humidity select by `device_class`; valves by
   `measurement_kind='valve_position'` (a `metric_mapping` tag), setpoints by
   `measurement_kind='setpoint'` (env scan `climate_attributes`).
+  Where the history starts (checked 2026-12-19 against Home Assistant's
+  long-term statistics, which match): setpoints and valve positions since
+  2026-11-24; the thermostats' own temperatures since 2026-11-10 or, for the
+  entities renamed then, 2026-11-24 (the Aqara W600 in the Esszimmer has no
+  valve position entity, the Flur no thermostat); the Esszimmer,
+  Flur and Küche sensors since 2026-12-02 (the Esszimmer sensor is the former
+  Wohnzimmer T1, whose earlier values stay under `sensor.wohnzimmer_sensor_*`
+  and the Wohnzimmer; Home Assistant moved its statistics with the rename, so
+  they are not Esszimmer history). The Kinderzimmer sensor reported only
+  sporadically from late September to 2026-11-14 and not at all until
+  2026-11-23; Home Assistant has the same gaps, so there is nothing to backfill.
+  The recorder keeps states for 10 days.
 - HTTP Page Probes dashboard queries are service-only (`subject_type='service'`) and scoped to the `service.http_page_*` metric family from `source_system='http_probe'`.
 - Host filesystem panels use mountpoint-only legends:
   `${__field.labels.mountpoint}`.

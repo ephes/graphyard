@@ -230,7 +230,7 @@
       "id": 21,
       "type": "timeseries",
       "title": "Temperatur",
-      "description": "Raumsensoren und die Messwerte der Thermostate; gestrichelt der Sollwert (climate-Attribut temperature).",
+      "description": "Raumsensoren und die Messwerte der Thermostate; gestrichelt der Sollwert (climate-Attribut temperature, erfasst seit 24.11.2026). Eine Kurve beginnt, wenn der Sensor in Home Assistant unter dieser entity_id auftaucht (Esszimmer-, Flur- und Küchen-Sensor seit 02.12.2026).",
       "datasource": {
         "type": "influxdb",
         "uid": "graphyard-influxdb-flux"
@@ -309,7 +309,7 @@
             "type": "influxdb",
             "uid": "graphyard-influxdb-flux"
           },
-          "query": "base = from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"graphyard_metrics\" and r._field == \"value\" and r.source_system == \"homeassistant\" and r.subject_type == \"environment_sensor\")\n// Latest friendly name and Home Assistant area per entity: a rename or a new area changes the legend and the room, never the series (entity_id).\n// One schema first (old points lack the tags), tagged points win a tie.\nmeta = base\n  |> map(fn: (r) => ({_time: r._time, entity_id: r.entity_id, tagged: if exists r.friendly_name then 1 else 0, name: if exists r.friendly_name then r.friendly_name else r.entity_id, room: if exists r.area then r.area else \"Ohne Raum\"}))\n  |> group(columns: [\"entity_id\"])\n  |> sort(columns: [\"_time\", \"tagged\"])\n  |> last(column: \"_time\")\n  |> keep(columns: [\"entity_id\", \"name\", \"room\"])\nt0 = join(tables: {s: base\n    |> filter(fn: (r) => (exists r.device_class and r.device_class == \"temperature\") and not (exists r.measurement_kind and r.measurement_kind == \"setpoint\"))\n    |> group(columns: [\"entity_id\"])\n    |> sort(columns: [\"_time\"])\n    |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false), m: meta}, on: [\"entity_id\"])\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, entity_id: r.entity_id, room: r.room, name: r.name}))\nt1 = join(tables: {s: base\n    |> filter(fn: (r) => exists r.measurement_kind and r.measurement_kind == \"setpoint\")\n    |> group(columns: [\"entity_id\"])\n    |> sort(columns: [\"_time\"])\n    |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false), m: meta}, on: [\"entity_id\"])\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, entity_id: r.entity_id, room: r.room, name: r.name + \" (Soll)\"}))\nunion(tables: [t0, t1])\n  |> filter(fn: (r) => r.room =~ /^${room:regex}$/)\n  |> group(columns: [\"entity_id\", \"name\"])\n  |> sort(columns: [\"_time\"])\n",
+          "query": "base = from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"graphyard_metrics\" and r._field == \"value\" and r.source_system == \"homeassistant\" and r.subject_type == \"environment_sensor\")\n// Latest friendly name and Home Assistant area per entity: a rename or a new area changes the legend and the room, never the series (entity_id).\n// One schema first (old points lack the tags), tagged points win a tie.\nmeta = base\n  |> map(fn: (r) => ({_time: r._time, entity_id: r.entity_id, tagged: if exists r.friendly_name then 1 else 0, name: if exists r.friendly_name then r.friendly_name else r.entity_id, room: if exists r.area then r.area else \"Ohne Raum\"}))\n  |> group(columns: [\"entity_id\"])\n  |> sort(columns: [\"_time\", \"tagged\"])\n  |> last(column: \"_time\")\n  |> keep(columns: [\"entity_id\", \"name\", \"room\"])\nt0 = join(tables: {s: base\n    |> filter(fn: (r) => (exists r.device_class and r.device_class == \"temperature\") and not (exists r.measurement_kind and r.measurement_kind == \"setpoint\"))\n    |> group(columns: [\"entity_id\"])\n    |> sort(columns: [\"_time\"])\n    |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false), m: meta}, on: [\"entity_id\"])\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, entity_id: r.entity_id, room: r.room, name: r.name}))\n// last() is a selector and keeps each chosen row's other columns (climate_attribute, source_entity_id, ...), so tables differ: keep one schema before join(), which panics otherwise.\nt1 = join(tables: {s: base\n    |> filter(fn: (r) => exists r.measurement_kind and r.measurement_kind == \"setpoint\")\n    |> group(columns: [\"entity_id\"])\n    |> sort(columns: [\"_time\"])\n    |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n    |> keep(columns: [\"_time\", \"_value\", \"entity_id\"]), m: meta}, on: [\"entity_id\"])\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, entity_id: r.entity_id, room: r.room, name: r.name + \" (Soll)\"}))\nunion(tables: [t0, t1])\n  |> filter(fn: (r) => r.room =~ /^${room:regex}$/)\n  |> group(columns: [\"entity_id\", \"name\"])\n  |> sort(columns: [\"_time\"])\n",
           "refId": "A"
         }
       ]
@@ -318,7 +318,7 @@
       "id": 22,
       "type": "timeseries",
       "title": "Ventilstellung",
-      "description": "Ventilöffnung der Heizkörperthermostate (sensor.*_valve_position).",
+      "description": "Ventilöffnung der Heizkörperthermostate (sensor.*_valve_position), erfasst seit 24.11.2026. Räume ohne Thermostat mit Ventilsensor (Flur; Esszimmer: das Aqara W600 meldet keine Ventilstellung) bleiben leer.",
       "datasource": {
         "type": "influxdb",
         "uid": "graphyard-influxdb-flux"
@@ -351,7 +351,8 @@
           "displayName": "${__field.labels.name}",
           "unit": "percent",
           "min": 0,
-          "max": 100
+          "max": 100,
+          "noValue": "Keine Ventilstellung (Raum ohne Ventilsensor)"
         },
         "overrides": []
       },
@@ -375,7 +376,7 @@
             "type": "influxdb",
             "uid": "graphyard-influxdb-flux"
           },
-          "query": "base = from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"graphyard_metrics\" and r._field == \"value\" and r.source_system == \"homeassistant\" and r.subject_type == \"environment_sensor\")\n// Latest friendly name and Home Assistant area per entity: a rename or a new area changes the legend and the room, never the series (entity_id).\n// One schema first (old points lack the tags), tagged points win a tie.\nmeta = base\n  |> map(fn: (r) => ({_time: r._time, entity_id: r.entity_id, tagged: if exists r.friendly_name then 1 else 0, name: if exists r.friendly_name then r.friendly_name else r.entity_id, room: if exists r.area then r.area else \"Ohne Raum\"}))\n  |> group(columns: [\"entity_id\"])\n  |> sort(columns: [\"_time\", \"tagged\"])\n  |> last(column: \"_time\")\n  |> keep(columns: [\"entity_id\", \"name\", \"room\"])\nt0 = join(tables: {s: base\n    |> filter(fn: (r) => exists r.measurement_kind and r.measurement_kind == \"valve_position\")\n    |> group(columns: [\"entity_id\"])\n    |> sort(columns: [\"_time\"])\n    |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false), m: meta}, on: [\"entity_id\"])\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, entity_id: r.entity_id, room: r.room, name: r.name}))\nt0\n  |> filter(fn: (r) => r.room =~ /^${room:regex}$/)\n  |> group(columns: [\"entity_id\", \"name\"])\n  |> sort(columns: [\"_time\"])\n",
+          "query": "base = from(bucket: v.defaultBucket)\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r._measurement == \"graphyard_metrics\" and r._field == \"value\" and r.source_system == \"homeassistant\" and r.subject_type == \"environment_sensor\")\n// Latest friendly name and Home Assistant area per entity: a rename or a new area changes the legend and the room, never the series (entity_id).\n// One schema first (old points lack the tags), tagged points win a tie.\nmeta = base\n  |> map(fn: (r) => ({_time: r._time, entity_id: r.entity_id, tagged: if exists r.friendly_name then 1 else 0, name: if exists r.friendly_name then r.friendly_name else r.entity_id, room: if exists r.area then r.area else \"Ohne Raum\"}))\n  |> group(columns: [\"entity_id\"])\n  |> sort(columns: [\"_time\", \"tagged\"])\n  |> last(column: \"_time\")\n  |> keep(columns: [\"entity_id\", \"name\", \"room\"])\n// last() keeps the chosen row's other columns: one schema before join(), which panics on differing tables.\nt0 = join(tables: {s: base\n    |> filter(fn: (r) => exists r.measurement_kind and r.measurement_kind == \"valve_position\")\n    |> group(columns: [\"entity_id\"])\n    |> sort(columns: [\"_time\"])\n    |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n    |> keep(columns: [\"_time\", \"_value\", \"entity_id\"]), m: meta}, on: [\"entity_id\"])\n  |> map(fn: (r) => ({_time: r._time, _value: r._value, entity_id: r.entity_id, room: r.room, name: r.name}))\nt0\n  |> filter(fn: (r) => r.room =~ /^${room:regex}$/)\n  |> group(columns: [\"entity_id\", \"name\"])\n  |> sort(columns: [\"_time\"])\n",
           "refId": "A"
         }
       ]
