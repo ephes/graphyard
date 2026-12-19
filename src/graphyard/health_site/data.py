@@ -1,11 +1,11 @@
 """Two fixed queries. The caller supplies only server-side configuration."""
 
 import csv
-import io
 import json
 import math
 import re
-from datetime import datetime
+from collections.abc import Iterator
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -32,11 +32,17 @@ WORKOUTS = """
 """
 
 
-def query(account: dict[str, str], pipeline: str) -> list[dict[str, str]]:
+def query(
+    account: dict[str, str], pipeline: str, start: date, end: date
+) -> Iterator[dict[str, str]]:
+    """Only integer UTC seconds from validated calendar dates enter Flux."""
+    first = max(0, int(datetime.combine(start, time.min, BERLIN).timestamp()))
+    stop = int(datetime.combine(end + timedelta(days=1), time.min, BERLIN).timestamp())
     bucket = account["bucket"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", bucket):
         raise ValueError
-    response = httpx.post(
+    with httpx.stream(
+        "POST",
         "http://127.0.0.1:8086/api/v2/query",
         params={"org": settings.HEALTH_ORG},
         headers={
@@ -44,18 +50,22 @@ def query(account: dict[str, str], pipeline: str) -> list[dict[str, str]]:
             "Accept": "application/csv",
         },
         json={
-            "query": f'from(bucket: "{bucket}") |> range(start: 0)' + pipeline,
+            "query": f'from(bucket: "{bucket}") |> range(start: {first}, stop: {stop})'
+            + pipeline,
             "dialect": {"annotations": [], "header": True},
         },
         timeout=30,
         trust_env=False,
-    )
-    response.raise_for_status()
-    # Both queries return a single table. Reject partial CSV with an inline error.
-    reader = csv.DictReader(io.StringIO(response.text, newline=""))
-    if reader.fieldnames and "_time" not in reader.fieldnames:
-        raise ValueError
-    return list(reader)
+    ) as response:
+        response.raise_for_status()
+        # Do not keep whole routes or pulse series in memory across workouts.
+        reader = csv.DictReader(response.iter_lines(), strict=True)
+        if reader.fieldnames and "_time" not in reader.fieldnames:
+            raise ValueError
+        for row in reader:
+            if not row.get("_time"):
+                raise ValueError
+            yield row
 
 
 def local(timestamp: str) -> datetime:

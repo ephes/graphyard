@@ -80,8 +80,10 @@ HealthPush liefert derzeit keine Distanz. [Health Auto Export v2](https://help.h
 kann `distance.qty` und `distance.units` (km, m, mi oder yd) im gespeicherten
 Original liefern. Der Server liest dafür die von `record_chunks` bezeichneten
 Felder `record_0` bis `record_N`. Fehlende oder unbekannte Strecken werden
-nicht geschätzt. Das Original gelangt nicht in die Seite. Zeitraum und
-Sportart filtern erst nach den festen, kontogebundenen Abfragen. Die
+nicht geschätzt. Das Original gelangt nicht in die Seite. Die festen,
+kontogebundenen Abfragen nutzen die Berliner Tagesgrenzen des Zeitraums,
+beim Gewicht zusätzlich sechs Tage Vorlauf. Die Seite verarbeitet das
+Original je Training einzeln und filtert die Sportart im Serverprozess. Die
 Diagramme sind SVG, mit lokalem JavaScript für die Bedienung und ohne CDN.
 
 ## Synthetische Vorschau

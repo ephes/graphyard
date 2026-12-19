@@ -13,5 +13,5 @@
     </svg>
     <output aria-live="polite"></output>
   </div>
-  <div class="xaxis">{% for x,label in plot.labels %}<span class="axis x" style="left:{{ x }}%">{{ label }}</span>{% endfor %}</div>
+  <div class="xaxis{% if plot.bars %} periods{% endif %}">{% for x,label in plot.labels %}<span class="axis x" style="left:{{ x }}%">{{ label }}</span>{% endfor %}</div>
 </figure>

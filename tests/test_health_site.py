@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import re
+from contextlib import nullcontext
 from datetime import date, timedelta
 from unittest.mock import Mock
 
@@ -51,7 +52,7 @@ def site(settings, monkeypatch):
     assert isolated.DATABASES["default"]["NAME"] == ":memory:"
     assert "graphyard" not in isolated.INSTALLED_APPS
     transport = Mock(side_effect=AssertionError("unexpected query"))
-    monkeypatch.setattr(data.httpx, "post", transport)
+    monkeypatch.setattr(data.httpx, "stream", transport)
     return transport
 
 
@@ -182,8 +183,10 @@ def test_access_closed(client, django_user_model, site, path):
 
 
 def response(csv):
-    return httpx.Response(
-        200, text=csv, request=httpx.Request("POST", "http://example.test")
+    return nullcontext(
+        httpx.Response(
+            200, text=csv, request=httpx.Request("POST", "http://example.test")
+        )
     )
 
 
@@ -387,6 +390,7 @@ def test_speed_uses_matching_totals_only_and_no_mixed_sports():
         workout(8, 3600, 30, name="Cycling"),
     ]
     window = dashboard.Period(date(2024, 3, 1), date(2024, 3, 31), "custom")
+    rows = [dashboard.Workout.from_row(row) for row in rows]
     assert "speed_plot" not in dashboard.workout_context(rows, window, "")
     result = dashboard.workout_context(rows, window, dashboard.sport_key("Running"))
     assert result["count"] == 5 and result["covered"] == 3
@@ -407,7 +411,9 @@ def test_month_and_dst_boundaries():
         for t in ("2024-03-31T21:59:59Z", "2024-03-31T22:00:00Z")
     ]
     window = dashboard.Period(date(2024, 3, 1), date(2025, 4, 30), "custom")
-    result = dashboard.workout_context(rows, window, "")
+    result = dashboard.workout_context(
+        [dashboard.Workout.from_row(row) for row in rows], window, ""
+    )
     assert result["monthly"] and len(result["volume"][0]["dots"]) == 14
     assert [dot["label"] for dot in result["volume"][0]["dots"][:2]] == [
         "03/2024 · Anzahl 1",
@@ -473,3 +479,48 @@ def test_pagination_preserves_selection(signed_in, site):
     assert result.status_code == 200 and len(result.context["details"]) == 2
     assert b"from=2024-01-01&amp;to=2024-01-02&amp;page=1" in result.content
     assert b"64.748232" not in result.content
+
+
+@pytest.mark.django_db
+def test_flux_window_is_local_and_bounded_before_download(signed_in, site):
+    site.side_effect = [response(""), response("")]
+    params = {"from": "2024-03-31", "to": "2024-03-31"}
+    assert signed_in.get("/", params).status_code == 200
+    weight, training = [c.kwargs["json"]["query"] for c in site.call_args_list]
+    # 23-hour Berlin day, plus six calendar days of weight history only.
+    assert "range(start: 1711321200, stop: 1711922400)" in weight
+    assert "range(start: 1711839600, stop: 1711922400)" in training
+    assert (
+        signed_in.get("/training/", {"from": "invalid", "to": "2024-03-31"}).status_code
+        == 400
+    )
+    assert site.call_count == 2
+
+
+def test_workout_query_streams_before_reading_next_record(site):
+    def chunks():
+        yield b"_time,name,duration\n2024-01-01T10:00:00Z,Run,60\n"
+        raise AssertionError("downloaded past the requested row")
+
+    site.side_effect = None
+    site.return_value = nullcontext(
+        httpx.Response(
+            200, content=chunks(), request=httpx.Request("POST", "http://example.test")
+        )
+    )
+    rows = data.query(
+        {"bucket": "synthetic", "token": "fake"},
+        data.WORKOUTS,
+        date(2024, 1, 1),
+        date(2024, 1, 1),
+    )
+    assert next(rows)["name"] == "Run"
+
+
+def test_partial_edge_weeks_use_bar_centres_and_week_numbers():
+    window = dashboard.Period(date(2024, 3, 3), date(2024, 3, 13), "custom")
+    result = dashboard.workout_context(
+        [dashboard.Workout.from_row(workout(3, 60, 1))], window, ""
+    )
+    positions = result["volume"][0]["labels"]
+    assert positions == [("16.67", "KW 09"), ("50.00", "KW 10"), ("83.33", "KW 11")]

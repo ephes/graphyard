@@ -56,12 +56,22 @@ def chart(
         ticks.append((f"{y(value):.3f}", label))
     span = (end - start).days
     labels = []
-    for i in range(5 if span >= 4 else span + 1):
-        ratio = i / min(4, span) if span else 0.5
-        day = start + timedelta(days=round(span * ratio))
-        labels.append(
-            (f"{ratio * 100:.2f}", day.strftime("%d.%m.%y" if span > 330 else "%d.%m."))
-        )
+    if bars:
+        last = len(marks) - 1
+        for i in sorted({0, last // 2, last}):
+            day = marks[i].day
+            label = day.strftime("%m/%y" if span >= 370 else "KW %V")
+            labels.append((f"{100 * (i + 0.5) / len(marks):.2f}", label))
+    else:
+        for i in range(min(4, span) + 1):
+            ratio = i / min(4, span) if span else 0.5
+            day = start + timedelta(days=round(span * ratio))
+            labels.append(
+                (
+                    f"{ratio * 100:.2f}",
+                    day.strftime("%d.%m.%y" if span > 330 else "%d.%m."),
+                )
+            )
 
     dots = []
     lines: list[list[str]] = []

@@ -64,7 +64,13 @@ def pages() -> dict[str, str]:
     fixtures = {data.WEIGHT: weights, data.WORKOUTS: workouts[::-1]}
     result = {}
     with patch.object(
-        data, "query", side_effect=lambda account, pipeline: fixtures[pipeline]
+        data,
+        "query",
+        side_effect=lambda account, pipeline, start, end: (
+            row
+            for row in fixtures[pipeline]
+            if start <= data.local(row["_time"]).date() <= end
+        ),
     ):
         for key, path in {
             "overview": "/",

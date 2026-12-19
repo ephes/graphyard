@@ -137,6 +137,15 @@ class Workout:
     seconds: float
     km: float | None
 
+    @classmethod
+    def from_row(cls, row: dict[str, str]) -> "Workout":
+        return cls(
+            data.local(row["_time"]),
+            row["name"],
+            max(0, float(row.get("duration") or 0)),
+            data.distance_km(row),
+        )
+
     @property
     def speed(self) -> float | None:
         return self.km * 3600 / self.seconds if self.km and self.seconds > 0 else None
@@ -158,24 +167,15 @@ def period_start(day: date, monthly: bool) -> date:
     return day.replace(day=1) if monthly else day - day.weekday() * DAY
 
 
-def workout_context(rows: list[dict[str, str]], window: Period, sport: str) -> dict:
-    names = {sport_key(r["name"]): r["name"] for r in rows}
+def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
+    names = {sport_key(w.name): w.name for w in rows}
     items = []
     counts: dict[str, int] = defaultdict(int)
-    for row in rows:
-        when = data.local(row["_time"])
-        if window.start <= when.date() <= window.end:
-            name = row["name"]
-            counts[name] += 1
-            if not sport or name == names.get(sport):
-                items.append(
-                    Workout(
-                        when,
-                        name,
-                        max(0, float(row.get("duration") or 0)),
-                        data.distance_km(row),
-                    )
-                )
+    for workout in rows:
+        if window.start <= workout.start.date() <= window.end:
+            counts[workout.name] += 1
+            if not sport or workout.name == names.get(sport):
+                items.append(workout)
     sports = [
         (key, name, counts[name])
         for key, name in sorted(names.items(), key=lambda pair: pair[1])
@@ -282,16 +282,28 @@ def workout_context(rows: list[dict[str, str]], window: Period, sport: str) -> d
 
 
 def context(account: dict[str, str], params, page: str) -> dict:
-    weights = data.query(account, data.WEIGHT) if page != "workouts" else []
-    workouts = data.query(account, data.WORKOUTS) if page != "weight" else []
     today = datetime.now(data.BERLIN).date()
-    first = min(
-        (data.local(r["_time"]).date() for r in weights + workouts), default=today
-    )
     try:
-        window = period(params, first, today)
+        window = period(params, date(1970, 1, 1), today)
     except ValueError:
         return {"invalid": True, "page": page}
+    weights, workouts = [], []
+    if page != "workouts":
+        weights = list(
+            data.query(account, data.WEIGHT, window.start - 6 * DAY, window.end)
+        )
+    if page != "weight":
+        workouts = [
+            Workout.from_row(row)
+            for row in data.query(account, data.WORKOUTS, window.start, window.end)
+        ]
+    if window.key == "all":
+        first = min(
+            [today]
+            + [data.local(r["_time"]).date() for r in weights]
+            + [w.start.date() for w in workouts]
+        )
+        window = Period(first, today, "all")
     sport = params.get("sport", "") if page == "workouts" else ""
     weight = weight_context(weights, window)
     training = workout_context(workouts, window, sport)

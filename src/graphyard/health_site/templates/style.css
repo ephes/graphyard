@@ -63,7 +63,7 @@ figure { margin:1.5rem .3rem .6rem 3.2rem; position:relative }
 .x { transform:translateX(-50%) }
 .x:first-child:not(:only-child) { transform:none }
 .x:last-child:not(:only-child) { transform:translateX(-100%) }
-.cards .x:nth-child(even):not(:last-child),.plots .x:nth-child(even):not(:last-child) { display:none }
+.cards .xaxis:not(.periods) .x:nth-child(even):not(:last-child) { display:none }
 .plot output { position:absolute; top:-.5rem; transform:translateY(-100%); left:0; z-index:1; color:white; background:#192f3e;
                pointer-events:none; padding:.4rem .7rem; font-size:.83rem; border-radius:.55rem; box-shadow:0 3px 12px #192f3e22 }
 .plot output:empty { display:none }
@@ -86,7 +86,7 @@ td:first-child,th:first-child,.type { text-align:left }
   .dates input { width:100%; padding-inline:.3rem }
   .stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem }
   .stat strong { font-size:1.14rem }
-  .x:nth-child(even):not(:last-child) { display:none }
+  .xaxis:not(.periods) .x:nth-child(even):not(:last-child) { display:none }
   .plot { height:13rem }
   td,th { font-size:.84rem }
 }
