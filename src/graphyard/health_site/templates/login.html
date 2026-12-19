@@ -1,10 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
-<form class="login" method="post">
+<div class="login">
   <h1>Gesundheit</h1>
-  {% csrf_token %}
-  {{ form.as_p }}
-  <input type="hidden" name="next" value="{{ next }}">
-  <button>Anmelden</button>
-</form>
+  {% if csrf_error %}<p role="alert">{{ csrf_error }}</p>{% endif %}
+  {% if form %}
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button>Anmelden</button>
+  </form>
+  {% else %}
+  <a href="{% url 'login' %}">Zur Anmeldung</a>
+  {% endif %}
+</div>
 {% endblock %}

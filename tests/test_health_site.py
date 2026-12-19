@@ -1,10 +1,12 @@
 """Only synthetic exports and CSV responses, even with live credentials in the environment."""
 
 import json
+import re
 from unittest.mock import Mock
 
 import httpx
 import pytest
+from django.test import Client
 
 from graphyard.health_auto_export import _decode_points
 from graphyard.health_site import data
@@ -29,6 +31,12 @@ def site(settings, monkeypatch):
         "LOGIN_URL",
         "LOGIN_REDIRECT_URL",
         "LOGOUT_REDIRECT_URL",
+        "SECURE_PROXY_SSL_HEADER",
+        "CSRF_COOKIE_NAME",
+        "CSRF_COOKIE_DOMAIN",
+        "CSRF_COOKIE_SECURE",
+        "CSRF_COOKIE_HTTPONLY",
+        "CSRF_FAILURE_VIEW",
         "SESSION_COOKIE_NAME",
         "SESSION_COOKIE_DOMAIN",
         "SESSION_COOKIE_SECURE",
@@ -48,6 +56,78 @@ def site(settings, monkeypatch):
 def signed_in(client, django_user_model):
     client.force_login(django_user_model.objects.create_user(username="alice"))
     return client
+
+
+HOST = "gesundheit.home.xn--wersdrfer-47a.de"
+LOGIN = "/login/?next=/"
+
+
+@pytest.fixture
+def browser(settings):
+    settings.ALLOWED_HOSTS = [HOST]
+    settings.AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
+    return Client(
+        enforce_csrf_checks=True,
+        HTTP_HOST=HOST,
+        HTTP_X_FORWARDED_PROTO="https",
+        HTTP_ORIGIN=f"https://{HOST}",
+        HTTP_REFERER=f"https://{HOST}{LOGIN}",
+    )
+
+
+def login_fields(response):
+    match = re.search(rb'name="csrfmiddlewaretoken" value="([^"]+)"', response.content)
+    assert match
+    return {
+        "csrfmiddlewaretoken": match[1].decode(),
+        "username": "synthetic-unknown",
+        "password": "synthetic-invalid",
+        "next": "/",
+    }
+
+
+@pytest.mark.django_db
+def test_login_through_https_proxy(browser, site):
+    page = browser.get(LOGIN)
+    cookie = page.cookies["__Host-health-csrf"]
+    assert cookie["secure"] and cookie["httponly"] and not cookie["domain"]
+    assert cookie["path"] == "/" and cookie["samesite"] == "Lax"
+    assert page["Referrer-Policy"] == "same-origin"
+    response = browser.post(LOGIN, login_fields(page))
+    assert response.status_code == 200 and response.context["form"].non_field_errors()
+    site.assert_not_called()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("missing", [False, True])
+def test_rejected_login_offers_a_clean_retry(browser, missing, site):
+    fields = login_fields(browser.get(LOGIN))
+    browser.cookies.clear()
+    if not missing:
+        browser.get(LOGIN)  # Another tab obtained a new cookie.
+    rejected = browser.post(LOGIN, fields)
+    assert rejected.status_code == 403 and "no-store" in rejected["Cache-Control"]
+    assert not rejected.context["form"].is_bound
+    assert b"synthetic-" not in rejected.content
+    assert (
+        b"Sicherheitscookie fehlt" if missing else b"abgelaufen"
+    ) in rejected.content
+    retry = browser.post(LOGIN, login_fields(rejected))
+    assert retry.status_code == 200 and retry.context["form"].non_field_errors()
+    site.assert_not_called()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("origin", ["null", "https://foreign.example"])
+def test_login_rejects_bad_origin_without_echo(browser, origin, site):
+    fields = login_fields(browser.get(LOGIN))
+    rejected = browser.post(LOGIN, fields, HTTP_ORIGIN=origin)
+    assert rejected.status_code == 403 and b"Herkunft" in rejected.content
+    assert b"foreign.example" not in rejected.content
+    assert b"synthetic-" not in rejected.content
+    assert b'<a href="/login/">' in rejected.content
+    assert b'name="password"' not in rejected.content
+    site.assert_not_called()
 
 
 @pytest.mark.django_db

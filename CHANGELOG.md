@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Offer a fresh, empty health login form after a missing CSRF cookie or stale
+  form. A failed origin check links back to sign-in. Rejected requests stay 403.
+
 - Add a separate, login-only health site with a weight chart and table, workouts and Berlin ISO week totals. See [deployment settings](docs/health-site.md).
 
 - Room Climate: every Temperatur panel showed "No data" with a red triangle

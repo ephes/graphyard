@@ -22,6 +22,21 @@ Den Prozess unter einem eigenen Dienstkonto mit separaten Variablen starten.
   Benutzerkonto ohne Mitarbeiter- oder Administratorrechte bereitstellen.
   Nur die Konto-DB sichern, die Zugangskonfiguration kommt aus dem Secret-Store.
 
+## Anmeldung
+
+Bei einem fehlenden Cookie oder ungültigen Formular bleibt der abgelehnte
+Anmeldeversuch ein HTTP 403. Die Seite bietet ein leeres Formular mit
+aktuellem CSRF-Token an. Die Eingaben werden verworfen. Wenn die Prüfung
+der Herkunft fehlschlägt, führt ein Link zur Anmeldung zurück. Die Seite
+zeigt keine empfangenen Header oder internen Fehlermeldungen an.
+
+Zur Prüfung ausschließlich erfundene, falsche Zugangsdaten verwenden.
+Ein gültiger Formularversand führt dann zu HTTP 200 mit einem Formularfehler.
+Ein neuer Tab mit einem anderen Cookie kann ein altes Formular ungültig machen.
+Den neuen Versuch nur von der Anmeldeseite aus starten.
+
+## Messwerte
+
 Die Ansicht liest aus den [Exportdaten](health-auto-export.md) alle
 Gewichtspunkte (weight_body_mass, kg, qty) über die Sample-Serien hinweg.
 Pro Trainings-ID und Start zählt ein Name. Die Dauer erscheint in h:mm:ss,

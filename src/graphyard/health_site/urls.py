@@ -1,13 +1,40 @@
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView, LogoutView
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.urls import path
+from django.views.csrf import csrf_failure as default_csrf_failure
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from . import data
+
+
+@never_cache
+def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
+    if request.path_info != settings.LOGIN_URL or request.method != "POST":
+        return default_csrf_failure(request, reason=reason)
+
+    # Never bind or replay a rejected POST. Django's reason can contain a URL.
+    if reason.startswith(("Origin checking failed", "Referer checking failed")):
+        message = "Die Herkunft der Anfrage konnte nicht bestätigt werden. Bitte öffne die Anmeldung erneut."
+        form = None
+    else:
+        if settings.CSRF_COOKIE_NAME not in request.COOKIES:
+            message = "Das Sicherheitscookie fehlt. Bitte erlaube Cookies für diese Seite und melde dich erneut an."
+        else:
+            message = (
+                "Das Formular ist ungültig oder abgelaufen. Bitte melde dich erneut an."
+            )
+        form = AuthenticationForm()
+    return render(
+        request,
+        "login.html",
+        {"form": form, "csrf_error": message},
+        status=403,
+    )
 
 
 @never_cache
