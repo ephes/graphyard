@@ -4,37 +4,55 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Gesundheit{% endblock %}</title>
-  <style>
-    * { box-sizing:border-box }
-    body { margin:auto; max-width:52rem; padding:0 1rem 3rem; background:#f4f7f6; color:#152f33;
-           font:1rem/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums }
-    header,nav,.axis { display:flex; align-items:center; justify-content:space-between; gap:.75rem; flex-wrap:wrap }
-    header { padding:1.25rem 0; border-bottom:1px solid #ccdcd9 }
-    nav { justify-content:start }
-    a,button { font:inherit; font-weight:600; color:#086551; text-underline-offset:.25rem }
-    button { border:none; cursor:pointer; padding:.5rem 0; background:none }
-    h1 { margin:1.75rem 0 1rem; letter-spacing:-.04em }
-    h2 { font-size:1.2rem; margin-top:1.75rem }
-    figure,table,.login { background:white; border-radius:1rem; padding:1rem; margin:0 }
-    table { border-spacing:0; width:100%; padding:.35rem; overflow-wrap:anywhere }
-    th,td { text-align:left; padding:.65rem .45rem; border-bottom:1px solid #e6eeed }
-    th,.axis { color:#466260; font-size:.875rem }
-    tr:last-child td { border:0 }
-    th:last-child,td:last-child { text-align:right }
-    svg { display:block; width:100%; margin:.75rem 0; background:linear-gradient(#ebf4f2 1px, transparent 1px) 0 0/100% 25% }
-    .login { max-width:24rem; margin:10vh auto; padding:1.5rem }
-    .login h1 { margin-top:0 }
-    input,.login button { display:block; width:100%; font:inherit; padding:.7rem; border-radius:.5rem; border:1px solid #9dbab4 }
-    .login button { color:white; background:#086551; font-weight:600 }
-  </style>
+  <style>{% include "style.css" %}</style>
 </head>
 <body>
 {% if user.is_authenticated %}
-<header>
-  <nav><a href="/">Gewicht</a><a href="/training/">Training</a></nav>
-  <form method="post" action="/logout/">{% csrf_token %}<button>Abmelden</button></form>
-</header>
+<header><div class="wrap row">
+  <a class="brand" href="/">
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="10" fill="#087568"/>
+      <path d="M5 17h6l3-9 4 16 3-10 2 3h4" fill="none" stroke="white" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>Gesundheit
+  </a>
+  <nav aria-label="Seiten">
+    <a href="/?{{ range_query }}" {% if page == 'overview' %}aria-current="page"{% endif %}>Übersicht</a>
+    <a href="/gewicht/?{{ range_query }}" {% if page == 'weight' %}aria-current="page"{% endif %}>Gewicht</a>
+    <a href="/training/?{{ range_query }}" {% if page == 'workouts' %}aria-current="page"{% endif %}>Training</a>
+  </nav>
+  <form method="post" action="/logout/">{% csrf_token %}<button class="plain">Abmelden</button></form>
+</div></header>
 {% endif %}
-<main>{% block content %}{% endblock %}</main>
+<main class="wrap">
+{% if invalid %}
+  <h1>Ungültiger Zeitraum</h1>
+  <p>Wähle einen Zeitraum zwischen 1970 und heute.</p><a href="?range=90">Letzte 90 Tage anzeigen</a>
+{% else %}
+  {% if window %}
+  <div class="heading row">
+    <div><h1>{% block heading %}Übersicht{% endblock %}</h1>
+    <span>{{ window.start|date:"d.m.Y" }} – {{ window.end|date:"d.m.Y" }}</span></div>
+    <div class="filters">
+      <div class="ranges">
+      {% for key,label in presets %}
+        <a {% if key == window.key %}aria-current="true"{% endif %} href="?range={{ key }}{% if training.sport %}&amp;sport={{ training.sport|urlencode }}{% endif %}">{{ label }}</a>
+      {% endfor %}
+      </div>
+      <details {% if window.key == 'custom' %}open{% endif %}>
+        <summary>Zeitraum wählen</summary>
+        <form class="dates" method="get">
+          {% if training.sport %}<input type="hidden" name="sport" value="{{ training.sport }}">{% endif %}
+          <label>Von<input type="date" name="from" min="1970-01-01" max="{{ today|date:'Y-m-d' }}" required value="{{ window.start|date:'Y-m-d' }}"></label>
+          <label>Bis<input type="date" name="to" min="1970-01-01" max="{{ today|date:'Y-m-d' }}" required value="{{ window.end|date:'Y-m-d' }}"></label>
+          <button>Anzeigen</button>
+        </form>
+      </details>
+    </div>
+  </div>
+  {% endif %}
+  {% block content %}{% endblock %}
+{% endif %}
+</main>
+{% if window %}<script>{% include "charts.js" %}</script>{% endif %}
 </body>
 </html>

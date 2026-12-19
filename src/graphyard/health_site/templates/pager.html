@@ -1,0 +1,7 @@
+{% if details.has_other_pages %}
+<div class="row">
+  {% if details.has_previous %}<a href="?{{ query }}&amp;page={{ details.previous_page_number }}#details">← Neuere</a>{% endif %}
+  <small>Seite {{ details.number }} von {{ details.paginator.num_pages }}</small>
+  {% if details.has_next %}<a href="?{{ query }}&amp;page={{ details.next_page_number }}#details">Ältere →</a>{% endif %}
+</div>
+{% endif %}

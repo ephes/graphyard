@@ -2,8 +2,9 @@
 
 import csv
 import io
+import json
+import math
 import re
-from collections import Counter
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -21,11 +22,12 @@ WEIGHT = """
 """
 WORKOUTS = """
 |> filter(fn: (r) => r._measurement == "health_workout" and
-    (r._field == "name" or r._field == "duration"))
+    (r._field == "name" or r._field == "duration" or r._field =~ /^record_(chunks|[0-9]+)$/))
+|> keep(columns: ["_time", "workout_id", "_field", "_value"])
+|> toString()
+|> group(columns: [])
 |> pivot(rowKey: ["_time", "workout_id"], columnKey: ["_field"], valueColumn: "_value")
 |> filter(fn: (r) => exists r.name)
-|> keep(columns: ["_time", "workout_id", "name", "duration"])
-|> group(columns: [])
 |> sort(columns: ["_time", "workout_id"], desc: true)
 """
 
@@ -60,43 +62,23 @@ def local(timestamp: str) -> datetime:
     return datetime.fromisoformat(timestamp).astimezone(BERLIN)
 
 
-def weight_context(rows: list[dict[str, str]]) -> dict:
-    samples = [(local(row["_time"]), float(row["_value"])) for row in rows]
-    if not samples:
-        return {}
-    values = [value for _, value in samples]
-    low, high = min(values), max(values)
-    start, end = samples[0][0].timestamp(), samples[-1][0].timestamp()
-    points = []
-    for when, value in samples:
-        x = (
-            320
-            if start == end
-            else 8 + 624 * (when.timestamp() - start) / (end - start)
+def distance_km(row: dict[str, str]) -> float | None:
+    """Use only the declared chunks (shorter replacements leave old fields)."""
+    try:
+        count = int(row["record_chunks"])
+        if not 0 < count <= len(row):
+            return None
+        record = json.loads("".join(row[f"record_{i}"] for i in range(count)))
+        distance = record["distance"]
+        qty = distance["qty"]
+        if type(qty) not in (int, float):
+            return None
+        km = (
+            qty
+            * {"km": 1.0, "m": 0.001, "mi": 1.609344, "yd": 0.0009144}[
+                distance["units"]
+            ]
         )
-        y = 100 if low == high else 192 - 184 * (value - low) / (high - low)
-        points.append((f"{x:.2f}", f"{y:.2f}"))
-    return {
-        "samples": reversed(samples),
-        "points": points,
-        "low": low,
-        "high": high,
-        "first": samples[0][0],
-        "last": samples[-1][0],
-    }
-
-
-def workout_context(rows: list[dict[str, str]]) -> dict:
-    counts: Counter[tuple[int, int, str]] = Counter()
-    workouts = []
-    for row in rows:
-        when, name = local(row["_time"]), row["name"]
-        year, week, _ = when.isocalendar()
-        counts[year, week, name] += 1
-        duration = "–"
-        if row.get("duration"):
-            minutes, seconds = divmod(round(float(row["duration"])), 60)
-            hours, minutes = divmod(minutes, 60)
-            duration = f"{hours}:{minutes:02}:{seconds:02}"
-        workouts.append((when, name, duration))
-    return {"weeks": sorted(counts.items(), reverse=True), "workouts": workouts}
+        return km if math.isfinite(km) and km > 0 else None
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
+        return None

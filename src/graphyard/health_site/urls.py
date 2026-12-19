@@ -9,7 +9,7 @@ from django.views.csrf import csrf_failure as default_csrf_failure
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from . import data
+from . import dashboard as reports
 
 
 @never_cache
@@ -43,20 +43,20 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
 @never_cache
 @login_required
 @require_safe
-def dashboard(request: HttpRequest, *, workouts: bool = False) -> HttpResponse:
+def dashboard(request: HttpRequest, *, page: str = "overview") -> HttpResponse:
     if request.user.is_staff or request.user.is_superuser:
         return HttpResponse("Kein Zugriff.", status=403)
     account = settings.HEALTH_ACCOUNTS.get(request.user.get_username())
     if not account or not account.get("bucket") or not account.get("token"):
         return HttpResponse("Kein Zugriff.", status=403)
     try:
-        if workouts:
-            context = data.workout_context(data.query(account, data.WORKOUTS))
-            template = "workouts.html"
-        else:
-            context = data.weight_context(data.query(account, data.WEIGHT))
-            template = "weight.html"
-        return render(request, template, context)
+        context = reports.context(account, request.GET, page)
+        return render(
+            request,
+            f"{page}.html",
+            context,
+            status=400 if context.get("invalid") else 200,
+        )
     except Exception:
         # Even parsing or template errors may contain private values.
         return HttpResponse("Daten derzeit nicht verfügbar.", status=503)
@@ -65,6 +65,7 @@ def dashboard(request: HttpRequest, *, workouts: bool = False) -> HttpResponse:
 urlpatterns = [
     path("login/", LoginView.as_view(template_name="login.html"), name="login"),
     path("logout/", LogoutView.as_view(), name="logout"),
-    path("", dashboard, name="weight"),
-    path("training/", dashboard, {"workouts": True}, name="workouts"),
+    path("", dashboard, name="overview"),
+    path("gewicht/", dashboard, {"page": "weight"}, name="weight"),
+    path("training/", dashboard, {"page": "workouts"}, name="workouts"),
 ]

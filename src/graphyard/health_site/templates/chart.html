@@ -1,0 +1,17 @@
+<figure>
+  <div class="plot" tabindex="0" role="group" aria-label="{{ title }} in {{ plot.unit }}. Mit Pfeiltasten durch die Werte gehen.">
+    {% for y,label in plot.ticks %}<span class="axis y" style="top:{{ y }}%">{{ label }}</span>{% endfor %}
+    <svg aria-hidden="true">
+      {% for y,label in plot.ticks %}<line x2="100%" y1="{{ y }}%" y2="{{ y }}%" stroke="#e1e9ec"/>{% endfor %}
+      {% for dot in plot.dots %}
+        {% if plot.bars %}<rect x="{{ dot.left }}%" y="{{ dot.y }}%" width="{{ plot.width }}%" height="{{ dot.height }}%" rx="2" data-label="{{ dot.label }}"/>
+        {% else %}<circle cx="{{ dot.x }}%" cy="{{ dot.y }}%" r="2.3" data-label="{{ dot.label }}"/>{% endif %}
+      {% endfor %}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" overflow="visible">
+        {% for path in plot.paths %}<polyline points="{{ path }}"/>{% endfor %}
+      </svg>
+    </svg>
+    <output aria-live="polite"></output>
+  </div>
+  <div class="xaxis">{% for x,label in plot.labels %}<span class="axis x" style="left:{{ x }}%">{{ label }}</span>{% endfor %}</div>
+</figure>

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="cards">
+  <section>
+    <div class="row"><h2>Gewicht</h2><a href="/gewicht/?{{ range_query }}">Verlauf →</a></div>
+    {% if weight.samples %}
+    <div class="big">{{ weight.latest }} <small>kg</small></div>
+    <p>{{ weight.last|date:"d.m.Y" }}{% if weight.change %} · Trend {{ weight.change }} kg{% endif %}</p>
+    {% include "chart.html" with plot=weight.plot title="Gewicht" %}
+    <p>7-Tage-Mittel · zuletzt {{ weight.trend }} kg</p>
+    {% else %}<p>Keine Messungen im Zeitraum.</p><a href="/gewicht/?range=all">Alle Messungen</a>{% endif %}
+  </section>
+  <section class="training">
+    <div class="row"><h2>Training</h2><a href="/training/?{{ range_query }}">Auswerten →</a></div>
+    {% if training.count %}
+    <div class="big">{{ training.count }} <small>{% if training.count == 1 %}Einheit{% else %}Einheiten{% endif %}</small></div>
+    <p>{{ training.duration }} h{% if training.km %} · {{ training.km }} km erfasst{% endif %}</p>
+    {% include "chart.html" with plot=training.volume.0 title="Einheiten" %}
+    <p>Einheiten pro {% if training.monthly %}Monat{% else %}Woche{% endif %}</p>
+    {% else %}<p>Keine Einheiten im Zeitraum.</p><a href="/training/?range=all">Alle Trainings</a>{% endif %}
+  </section>
+</div>
+{% if training.count %}
+<section class="training">
+  <h2>Sportarten</h2>
+  <p>Wähle eine Sportart für den Trainingsverlauf.</p>
+  <div class="sports">{% for key,name,count in training.sports %}{% if count %}
+    <a href="/training/?{{ range_query }}&amp;sport={{ key }}">{{ name }} <span>{{ count }}</span></a>
+  {% endif %}{% endfor %}</div>
+</section>
+{% endif %}
+{% endblock %}

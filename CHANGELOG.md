@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Open the private health site on an overview. Explore weight trends under
+  `/gewicht/` and weekly or monthly volume and speed by sport under
+  `/training/`. Both views support date ranges and paged details. Speed
+  requires distance in the original workout export. See the [dashboard guide](docs/health-site.md).
+
 - Offer a fresh, empty health login form after a missing CSRF cookie or stale
   form. A failed origin check links back to sign-in. Rejected requests stay 403.
 

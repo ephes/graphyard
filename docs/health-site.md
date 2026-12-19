@@ -1,7 +1,7 @@
 # Persönliches Dashboard
 
 Der eigene WSGI-Prozess `graphyard.health_site.wsgi:application` stellt
-`/` (Gewicht), `/training/`, `/login/` und `/logout/` bereit. Keine
+`/` (Übersicht), `/gewicht/`, `/training/`, `/login/` und `/logout/` bereit. Keine
 Einbindung in die Betriebs-URLs. Nur über den lokalen HTTPS-Proxy betreiben,
 der den Host prüft und X-Forwarded-Proto setzt. Beide sicheren Cookies sind
 an den Host gebunden. Kein Access-Log, keine Debug-Ausgabe aktivieren.
@@ -36,12 +36,68 @@ Ein gültiger Formularversand führt dann zu HTTP 200 mit einem Formularfehler.
 Ein neuer Tab mit einem anderen Cookie kann ein altes Formular ungültig machen.
 Den neuen Versuch nur von der Anmeldeseite aus starten.
 
-## Messwerte
+## Zeitraum und Bedienung
 
-Die Ansicht liest aus den [Exportdaten](health-auto-export.md) alle
-Gewichtspunkte (weight_body_mass, kg, qty) über die Sample-Serien hinweg.
-Pro Trainings-ID und Start zählt ein Name. Die Dauer erscheint in h:mm:ss,
-die ISO-Woche beginnt am Montag um 00:00 Uhr in Europe/Berlin.
-Die Tests in `tests/test_health_site.py` verwenden ausschließlich Testdaten.
-Bei Live-Prüfungen nur Schema und Anzahlen abfragen. Die Sichtprüfung
-übernimmt der Kontoinhaber selbst.
+Die Übersicht öffnet die letzten 90 Tage und verlinkt auf beide Detailseiten.
+30 oder 90 Tage und ein oder fünf Jahre enden heute. „Alles“ beginnt beim
+ersten Eintrag der Ansicht. Unter „Zeitraum wählen“ sind Von und Bis inklusive.
+Maßgeblich ist der Kalendertag in Europe/Berlin. Zeige auf ein Diagramm,
+tippe es an oder gehe nach dem Fokussieren mit den Pfeiltasten durch die
+Werte. Escape schließt den Hinweis. Die Tabellen zeigen jeweils 30 Einträge,
+neueste zuerst.
+
+### Gewicht
+
+Die Ansicht vereint alle [Gewichtsmessungen](health-auto-export.md)
+(`weight_body_mass`, kg, `qty`) über die Sample-Serien hinweg. Die Punkte
+zeigen Rohwerte. Für die Linie zählt jeder Messtag gleich. Das Mittel
+berücksichtigt den jeweiligen Tag und die sechs vorherigen Kalendertage,
+auch vor dem gewählten Beginn. Tage ohne Messung tragen nichts bei.
+Mehr als sieben Tage Abstand unterbrechen die Linie. Über 400 bzw. 2800 Tage
+fasst die Grafik Tagesmittel und Trend in Abschnitte von sieben bzw. 30 Tagen
+zusammen, unterbrochen an Lücken. Die Kennzahlen verwenden die unverdichteten
+Werte. Die Wochenrate ist die Differenz der Trendwerte am letzten und ersten
+Messtag, geteilt durch deren Tagesabstand und mit sieben multipliziert.
+
+### Training
+
+Pro Trainings-ID und Start zählt ein Name. Die Balken zeigen Anzahl,
+Stunden und, soweit bekannt, Kilometer je ISO-Woche ab Montag, bei mehr
+als 370 Tagen je Kalendermonat. Randperioden enthalten nur die gewählten
+Tage. Die Dauer in der Tabelle steht in h:mm:ss.
+
+Wähle für den Tempovergleich eine einzelne Sportart. Der Durchschnitt
+in km/h ist die Summe der Distanzen geteilt durch die Summe der zugehörigen
+Stunden. Nur Einheiten mit positiver Strecke und Dauer zählen. Die Linie
+nutzt die aktuelle und bis zu drei vorherige Kalenderperioden, die Punkte
+jeweils eine. Die Änderung vergleicht die zweite mit der ersten Hälfte der
+gewählten Kalendertage. Bei ungerader Zahl zählt der mittlere Tag zur
+zweiten Hälfte. Ohne Daten in beiden Hälften bleibt die Änderung offen.
+Die schnellste Einheit ab zehn Minuten bezieht sich auf das ganze Training
+im gewählten Zeitraum. Strecke und Höhenprofil können unterschiedlich sein.
+
+HealthPush liefert derzeit keine Distanz. [Health Auto Export v2](https://help.healthyapps.dev/en/health-auto-export/export-format/workouts/)
+kann `distance.qty` und `distance.units` (km, m, mi oder yd) im gespeicherten
+Original liefern. Der Server liest dafür die von `record_chunks` bezeichneten
+Felder `record_0` bis `record_N`. Fehlende oder unbekannte Strecken werden
+nicht geschätzt. Das Original gelangt nicht in die Seite. Zeitraum und
+Sportart filtern erst nach den festen, kontogebundenen Abfragen. Die
+Diagramme sind SVG, mit lokalem JavaScript für die Bedienung und ohne CDN.
+
+## Synthetische Vorschau
+
+`uv run pytest tests/test_health_site.py` prüft ausschließlich Testdaten.
+`uv run python scripts/health_preview.py /tmp/health-preview` erzeugt sechs
+HTML-Ansichten über den lokalen Django-Testclient mit In-Memory-Konto und
+zwölf Jahren erfundener Daten. Kein Server und kein Influx-Zugriff nötig.
+Für Aufnahmen auf einem Rechner mit installiertem Playwright-Chromium
+außerhalb der Sandbox aus dem Graphyard-Checkout ausführen:
+
+```sh
+heavy-slot --dir ~/.cache/heavy-slot/gui --slots 1 --max-load 0 -- heavy-slot -- uv run --with playwright python scripts/health_preview.py /tmp/health-preview --screenshots
+```
+
+Der Browser erhält ausschließlich die gerenderten Testseiten. Das Skript
+prüft die Seitenbreite und die Hinweise und schreibt PNGs mit den Endungen
+`-390.png` und `-1280.png`. Bei Live-Prüfungen nur Schema und Anzahlen
+abfragen. Die Sichtprüfung mit eigenen Daten übernimmt der Kontoinhaber.

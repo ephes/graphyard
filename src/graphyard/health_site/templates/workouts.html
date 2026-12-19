@@ -1,17 +1,59 @@
 {% extends "base.html" %}
 {% block title %}Training · Gesundheit{% endblock %}
+{% block heading %}Training{% endblock %}
 {% block content %}
-<h1>Training</h1>
-{% if workouts %}
-<h2>Pro Kalenderwoche</h2>
-<table>
-  <thead><tr><th>Woche</th><th>Typ</th><th>Anzahl</th></tr></thead>
-  <tbody>{% for key,count in weeks %}<tr><td>{{ key.0 }} · KW {{ key.1 }}</td><td>{{ key.2 }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody>
-</table>
-<h2>Einheiten</h2>
-<table>
-  <thead><tr><th>Start</th><th>Typ</th><th>Dauer (h:mm:ss)</th></tr></thead>
-  <tbody>{% for start,name,duration in workouts %}<tr><td>{{ start|date:"d.m.Y · H:i" }}</td><td>{{ name }}</td><td>{{ duration }}</td></tr>{% endfor %}</tbody>
-</table>
-{% else %}<p>Noch keine Trainings vorhanden.</p>{% endif %}
+<div class="training">
+{% if training.sports %}
+<div class="sports" aria-label="Sportart">
+  <a {% if not training.sport %}aria-current="true"{% endif %} href="?{{ range_query }}">Alle</a>
+  {% for key,name,count in training.sports %}
+    <a {% if key == training.sport %}aria-current="true"{% endif %} href="?{{ range_query }}&amp;sport={{ key }}">{{ name }} <span>{{ count }}</span></a>
+  {% endfor %}
+</div>
+{% endif %}
+{% if training.count %}
+<section>
+  <h2>Umfang pro {% if training.monthly %}Monat{% else %}Woche{% endif %}</h2>
+  <div class="plots">
+    {% for plot in training.volume %}
+    <div>
+      {% if plot.unit == "Anzahl" %}<div class="big">{{ training.count }} <small>Einheiten</small></div>
+      {% elif plot.unit == "h" %}<div class="big">{{ training.duration }} <small>h</small></div>
+      {% else %}<div class="big">{{ training.km }} <small>km</small></div>{% endif %}
+      {% include "chart.html" with title="Trainingsumfang" %}
+    </div>
+    {% endfor %}
+  </div>
+  <p>{% if training.km %}Strecke bei {{ training.covered }} von {{ training.count }} Einheiten erfasst.{% else %}Keine Strecke erfasst. Für die Geschwindigkeit brauchen wir Distanz und Dauer. HealthPush sendet derzeit nur die Dauer.{% endif %}</p>
+  {% if training.km and not training.single %}<p>Wähle oben eine Sportart, um die Geschwindigkeit zu vergleichen.</p>{% endif %}
+</section>
+{% if training.speed_plot %}
+<section>
+  <h2>{{ training.name }} · Geschwindigkeit</h2>
+  <div class="stats">
+    <div class="stat">Durchschnitt<strong>{{ training.speed }} <small>km/h</small></strong></div>
+    <div class="stat">Erste Hälfte<strong>{{ training.before|default:"–" }} <small>km/h</small></strong></div>
+    <div class="stat">Ab {{ training.cut|date:"d.m.Y" }}<strong>{{ training.after|default:"–" }} <small>km/h</small></strong></div>
+    <div class="stat">Änderung<strong>{{ training.delta|default:"–" }} <small>km/h</small></strong></div>
+  </div>
+  <div class="legend"><span class="line">Trend über 4 {% if training.monthly %}Monate{% else %}Wochen{% endif %}</span><span>Ø pro {% if training.monthly %}Monat{% else %}Woche{% endif %}</span></div>
+  {% include "chart.html" with plot=training.speed_plot title="Geschwindigkeit" %}
+  {% if training.best %}<p><b>Schnellste Einheit ab 10 Minuten</b> · {{ training.best }}</p>{% endif %}
+  <p>Gesamtstrecke geteilt durch Gesamtzeit, nur für Einheiten mit beidem. Der Vergleich der beiden Zeithälften berücksichtigt keine Höhenunterschiede oder Trainingsziele.</p>
+</section>
+{% endif %}
+<section id="details">
+  <h2>Einheiten</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Start</th><th class="type">Sportart</th><th>Dauer</th>{% if training.km %}<th>km</th><th>km/h</th>{% endif %}</tr></thead>
+      <tbody>{% for start,name,duration,km,speed in details %}
+        <tr><td>{{ start|date:"d.m.Y · H:i" }}</td><td class="type">{{ name }}</td><td>{{ duration }}</td>{% if training.km %}<td>{{ km }}</td><td>{{ speed }}</td>{% endif %}</tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% include "pager.html" %}
+</section>
+{% else %}<section><p>Keine Einheiten im Zeitraum.</p><a href="?range=all">Alle Trainings</a></section>{% endif %}
+</div>
 {% endblock %}
