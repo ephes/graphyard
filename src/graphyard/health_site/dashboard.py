@@ -10,7 +10,8 @@ from urllib.parse import urlencode
 from django.core.paginator import Paginator
 
 from . import data
-from .charts import Mark, chart, clock, decimal
+from .charts import Mark, chart, clock, decimal, total_duration
+from .sports import sport_label
 
 PRESETS = {"30": "30 T", "90": "90 T", "1y": "1 J", "5y": "5 J", "all": "Alles"}
 DAY = timedelta(days=1)
@@ -179,10 +180,10 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
             counts[workout.name] += 1
             if not sport or workout.name == names.get(sport):
                 items.append(workout)
-    sports = [
-        (key, name, counts[name])
-        for key, name in sorted(names.items(), key=lambda pair: pair[1])
-    ]
+    sports = sorted(
+        ((key, sport_label(name), counts[name]) for key, name in names.items()),
+        key=lambda entry: (entry[1], entry[0]),
+    )
     result: dict = {"sports": sports, "sport": sport, "cleared": cleared}
     if not items:
         return result
@@ -206,7 +207,7 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
         distance = sum(w.km or 0 for w in group)
         bars["count"].append(Mark(day, len(group), f"{label} · Anzahl {len(group)}"))
         bars["hours"].append(
-            Mark(day, duration / 3600, f"{label} · {clock(duration)} h")
+            Mark(day, duration / 3600, f"{label} · {total_duration(duration)}")
         )
         info = f"{decimal(distance)} km" if distance else "keine Strecke erfasst"
         bars["distance"].append(Mark(day, distance, f"{label} · {info}"))
@@ -229,12 +230,12 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
     result.update(
         {
             "count": len(items),
-            "duration": clock(sum(w.seconds for w in items)),
+            "duration": total_duration(sum(w.seconds for w in items)),
             "km": decimal(total_km) if total_km else None,
             "covered": sum(w.km is not None for w in items),
             "monthly": monthly,
             "single": single,
-            "name": items[0].name if single else "",
+            "name": sport_label(items[0].name) if single else "",
             "volume": [
                 chart(bars[key], window.start, window.end, unit, bars=True)
                 for key, unit in (
@@ -247,7 +248,7 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
             "workouts": [
                 (
                     w.start,
-                    w.name,
+                    sport_label(w.name),
                     clock(w.seconds),
                     decimal(w.km) if w.km else "–",
                     decimal(w.speed) if w.speed else "–",

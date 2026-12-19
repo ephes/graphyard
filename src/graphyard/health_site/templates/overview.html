@@ -14,7 +14,7 @@
     <div class="row"><h2>Training</h2><a href="/training/?{{ range_query }}">Auswerten →</a></div>
     {% if training.count %}
     <div class="big">{{ training.count }} <small>{% if training.count == 1 %}Einheit{% else %}Einheiten{% endif %}</small></div>
-    <p>{{ training.duration }} h{% if training.km %} · {{ training.km }} km erfasst{% endif %}</p>
+    <p>{{ training.duration }}{% if training.km %} · {{ training.km }} km erfasst{% endif %}</p>
     {% include "chart.html" with plot=training.volume.0 title="Einheiten" %}
     <p>Einheiten pro {% if training.monthly %}Monat{% else %}Woche{% endif %}</p>
     {% else %}<p>Keine Einheiten im Zeitraum.</p><a href="/training/?range=all">Alle Trainings</a>{% endif %}

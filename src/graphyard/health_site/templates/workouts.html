@@ -21,13 +21,13 @@
     {% for plot in training.volume %}
     <div>
       {% if plot.unit == "Anzahl" %}<div class="big">{{ training.count }} <small>Einheiten</small></div>
-      {% elif plot.unit == "h" %}<div class="big">{{ training.duration }} <small>h</small></div>
+      {% elif plot.unit == "h" %}<div class="big">{{ training.duration }}</div>
       {% else %}<div class="big">{{ training.km }} <small>km</small></div>{% endif %}
       {% include "chart.html" with title="Trainingsumfang" %}
     </div>
     {% endfor %}
   </div>
-  <p>{% if training.km %}Strecke bei {{ training.covered }} von {{ training.count }} Einheiten erfasst.{% else %}Keine Strecke erfasst. Für die Geschwindigkeit brauchen wir Distanz und Dauer. HealthPush sendet derzeit nur die Dauer.{% endif %}</p>
+  <p>{% if training.km %}Strecke bei {{ training.covered }} von {{ training.count }} Einheiten erfasst.{% else %}Keine Strecke erfasst. Für die Geschwindigkeit brauchen wir Distanz und Dauer.{% endif %}</p>
   {% if training.km and not training.single %}<p>Wähle oben eine Sportart, um die Geschwindigkeit zu vergleichen.</p>{% endif %}
 </section>
 {% if training.speed_plot %}

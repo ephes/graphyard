@@ -396,13 +396,32 @@ def test_speed_uses_matching_totals_only_and_no_mixed_sports():
     assert result["count"] == 5 and result["covered"] == 3
     assert result["before"] == "10,0" and result["after"] == "12,0"
     assert result["delta"] == "+2,0" and result["speed"] == "11,0"
-    assert result["km"] == "22,0" and result["duration"] == "3:30:00"
+    assert result["km"] == "22,0" and result["duration"] == "3 h 30 min"
     assert "12,0 km/h" in result["best"]
     assert len(result["speed_plot"]["paths"]) == 1
     assert "Trend 11,0 km/h" in result["speed_plot"]["dots"][-1]["label"]
     assert len(result["volume"]) == 3
     assert len(result["volume"][0]["dots"]) == 5
     assert result["volume"][0]["dots"][0]["height"] == "0.000"
+
+
+def test_duration_rounds_after_summing_and_sports_keep_original_keys():
+    rows = [
+        dashboard.Workout.from_row(workout(1, seconds, None, name=name))
+        for seconds, name in [
+            (18 * 3600 + 19, "Traditional Strength Training"),
+            (1218, "Custom"),
+        ]
+    ]
+    window = dashboard.Period(date(2024, 3, 1), date(2024, 3, 1), "custom")
+    result = dashboard.workout_context(rows, window, "")
+    assert result["duration"] == "18 h 21 min"
+    assert result["volume"][1]["dots"][0]["label"].endswith("18 h 21 min")
+    assert result["sports"] == [
+        (dashboard.sport_key("Custom"), "Custom", 1),
+        (dashboard.sport_key("Traditional Strength Training"), "Krafttraining", 1),
+    ]
+    assert dashboard.total_duration(3570) == "1 h 0 min"
 
 
 def test_month_and_dst_boundaries():
@@ -448,6 +467,8 @@ def test_overview_and_filtered_details_use_account_only(signed_in, site):
     overview = signed_in.get("/", params)
     assert overview.status_code == 200 and overview.content.count(b'class="plot"') == 2
     assert b"/gewicht/?" in overview.content and b"77,1 kg" in overview.content
+    assert b"Laufen" in overview.content and b"Radfahren" in overview.content
+    assert b"3 h 0 min " in overview.content and b"3 h 0 min h" not in overview.content
     training = signed_in.get(
         "/training/", dict(params, sport=dashboard.sport_key("Running"))
     )
@@ -456,6 +477,9 @@ def test_overview_and_filtered_details_use_account_only(signed_in, site):
         b"private-route" not in training.content
         and b"private-route" not in overview.content
     )
+    assert "Laufen · Geschwindigkeit" in training.content.decode()
+    assert b">Laufen</td>" in training.content and b"Running" not in training.content
+    assert b"2 h 0 min</div>" in training.content
     assert training.content.count(b'class="plot"') == 4
     assert signed_in.get("/gewicht/", {"from": "?"}).status_code == 400
     for call in site.call_args_list:
@@ -535,7 +559,7 @@ def test_shorter_range_clears_unavailable_sport_consistently(signed_in, site):
         workout_csv([run] * 31),
     ]
     first = signed_in.get("/training/", {"range": "all", "sport": key})
-    assert first.context["training"]["name"] == "Cycling"
+    assert first.context["training"]["name"] == "Radfahren"
     assert f"range=30&amp;sport={key}".encode() in first.content
     second = signed_in.get("/training/", {"range": "30", "sport": key})
     assert second.context["training"]["sport"] == ""

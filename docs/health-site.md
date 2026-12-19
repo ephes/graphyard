@@ -64,7 +64,10 @@ Messtag, geteilt durch deren Tagesabstand und mit sieben multipliziert.
 Pro Trainings-ID und Start zählt ein Name. Die Balken zeigen Anzahl,
 Stunden und, soweit bekannt, Kilometer je ISO-Woche ab Montag, bei mehr
 als 370 Tagen je Kalendermonat. Randperioden enthalten nur die gewählten
-Tage. Die Dauer in der Tabelle steht in h:mm:ss.
+Tage. Die Gesamtdauer wird auf volle Minuten gerundet (z. B. 18 h 21 min).
+Die Dauer einzelner Trainings steht in der Tabelle in h:mm:ss. Die Seite
+zeigt bekannte Sportarten auf Deutsch an. Für unbekannte Namen und als
+Grundlage des Sportfilters bleibt die Bezeichnung aus dem Export erhalten.
 
 Wähle für den Tempovergleich eine einzelne Sportart. Hat sie im neuen
 Zeitraum keine Einheiten, zeigt die Seite wieder alle verfügbaren Sportarten
@@ -78,7 +81,7 @@ zweiten Hälfte. Ohne Daten in beiden Hälften bleibt die Änderung offen.
 Die schnellste Einheit ab zehn Minuten bezieht sich auf das ganze Training
 im gewählten Zeitraum. Strecke und Höhenprofil können unterschiedlich sein.
 
-HealthPush liefert derzeit keine Distanz. [Health Auto Export v2](https://help.healthyapps.dev/en/health-auto-export/export-format/workouts/)
+HealthPush übermittelt vorhandene Strecken in Metern. [Health Auto Export v2](https://help.healthyapps.dev/en/health-auto-export/export-format/workouts/)
 kann `distance.qty` und `distance.units` (km, m, mi oder yd) im gespeicherten
 Original liefern. Der Server liest dafür die von `record_chunks` bezeichneten
 Felder `record_0` bis `record_N`. Fehlende oder unbekannte Strecken werden

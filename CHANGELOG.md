@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Show German sport names and rounded hours and minutes for training totals
+  on the health dashboard. Keep individual durations precise to the second
+  and preserve existing sport filter links.
+
 - Open the private health site on an overview. Explore weight trends under
   `/gewicht/` and weekly or monthly volume and speed by sport under
   `/training/`. Both views support date ranges and paged details. Speed

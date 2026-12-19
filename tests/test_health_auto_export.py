@@ -97,6 +97,28 @@ def test_same_export_uses_same_influx_keys(client, writes):
     assert all(row.endswith(" 1767446116000000000") for row in body.splitlines())
 
 
+def test_distance_backfill_replaces_workout_record_at_same_influx_key(client, writes):
+    workout = {
+        "id": "550e8400-e29b-41d4-a716-446655440000",
+        "name": "Running",
+        "start": DATE,
+        "end": "2026-01-03 14:45:16 +0100",
+        "duration": 1800,
+    }
+    assert push(client, {"data": {"workouts": [workout]}}).status_code == 204
+    workout["distance"] = {"qty": 1300, "units": "m"}
+    assert push(client, {"data": {"workouts": [workout]}}).status_code == 204
+    (params, old), (again, new) = writes
+    assert params == again
+    assert (
+        old.split(" ", 1)[0]
+        == new.split(" ", 1)[0]
+        == "health_workout,workout_id=" + workout["id"]
+    )
+    assert old.rsplit(" ", 1)[1] == new.rsplit(" ", 1)[1]
+    assert "distance" not in old and "record_0=" in new and "distance" in new
+
+
 def test_retry_retains_legacy_workout_and_large_route(client, writes):
     workout = {
         "name": "Walking",

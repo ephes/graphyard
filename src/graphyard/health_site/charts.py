@@ -11,6 +11,11 @@ def decimal(value: float, *, signed: bool = False) -> str:
     return (f"{value:+.1f}" if signed else f"{value:.1f}").replace(".", ",")
 
 
+def total_duration(seconds: float) -> str:
+    hours, minutes = divmod(int((seconds + 30) // 60), 60)
+    return f"{hours} h {minutes} min"
+
+
 def clock(seconds: float) -> str:
     minutes, s = divmod(round(seconds), 60)
     h, m = divmod(minutes, 60)
