@@ -14,6 +14,8 @@ from . import data
 @login_required
 @require_safe
 def dashboard(request: HttpRequest, *, workouts: bool = False) -> HttpResponse:
+    if request.user.is_staff or request.user.is_superuser:
+        return HttpResponse("Kein Zugriff.", status=403)
     account = settings.HEALTH_ACCOUNTS.get(request.user.get_username())
     if not account or not account.get("bucket") or not account.get("token"):
         return HttpResponse("Kein Zugriff.", status=403)

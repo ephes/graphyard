@@ -156,3 +156,15 @@ def test_private_error_and_empty_results(signed_in, site, caplog):
     assert (
         b"private-marker" not in result.content and "private-marker" not in caplog.text
     )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("flag", ["is_staff", "is_superuser"])
+def test_mapping_does_not_grant_privileged_accounts_access(
+    client, django_user_model, site, flag
+):
+    client.force_login(
+        django_user_model.objects.create_user(username="alice", **{flag: True})
+    )
+    assert client.get("/").status_code == 403
+    site.assert_not_called()

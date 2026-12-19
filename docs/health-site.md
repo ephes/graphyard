@@ -14,7 +14,9 @@ Den Prozess unter einem eigenen Dienstkonto mit separaten Variablen starten.
 - `HEALTH_ORG` bezeichnet die Influx-Organisation auf 127.0.0.1:8086.
   `HEALTH_ACCOUNTS` ist ein JSON-Objekt der Form
   `{"account":{"bucket":"graphyard_health","token":"<nur Lesen>"}}`.
-  Nur serverseitig setzen. Unbekannte Konten bekommen 403.
+  Nur serverseitig setzen. Unbekannte Konten, Staff und Superuser bekommen 403.
+  Traefik darf nur Heimnetz und Tailnet zulassen. Für die Anmeldung ein
+  langes Zufallspasswort verwenden.
 - Mit `DJANGO_SETTINGS_MODULE=graphyard.health_site.settings` im eigenen
   Environment `python -m django migrate --noinput` ausführen und ein aktives
   Benutzerkonto ohne Mitarbeiter- oder Administratorrechte bereitstellen.
