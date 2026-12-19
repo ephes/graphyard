@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Show available body measurements on the overview and under `/gewicht/`,
+  including body fat percentage, lean mass, BMI, height and waist size.
+  Calculate fat mass only from unambiguous simultaneous measurements.
+  See [body trends](docs/health-site.md#körper).
+
 - Show German sport names and rounded hours and minutes for training totals
   on the health dashboard. Keep individual durations precise to the second
   and preserve existing sport filter links.

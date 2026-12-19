@@ -13,10 +13,23 @@ from django.conf import settings
 
 BERLIN = ZoneInfo("Europe/Berlin")
 
-WEIGHT = """
+# Only these metric/unit pairs enter the dashboard. No form values in the filter.
+BODY_UNITS = {
+    "weight_body_mass": "kg",
+    "body_fat_percentage": "%",
+    "lean_body_mass": "kg",
+    "body_mass_index": "count",
+    "height": "cm",
+    "waist_circumference": "cm",
+}
+_BODY_FILTER = " or ".join(
+    f'(r.metric == "{name}" and r.units == "{unit}")'
+    for name, unit in BODY_UNITS.items()
+)
+BODY = f"""
 |> filter(fn: (r) => r._measurement == "health_metric" and
-    r.metric == "weight_body_mass" and r.units == "kg" and r._field == "qty")
-|> keep(columns: ["_time", "_value", "sample_id"])
+    r._field == "qty" and ({_BODY_FILTER}))
+|> keep(columns: ["_time", "_value", "metric", "sample_id"])
 |> group(columns: [])
 |> sort(columns: ["_time", "sample_id"])
 """

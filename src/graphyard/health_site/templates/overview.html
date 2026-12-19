@@ -1,15 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="cards">
+  {% for metric in body %}
   <section>
-    <div class="row"><h2>Gewicht</h2><a href="/gewicht/?{{ range_query }}">Verlauf →</a></div>
-    {% if weight.samples %}
-    <div class="big">{{ weight.latest }} <small>kg</small></div>
-    <p>{{ weight.last|date:"d.m.Y" }}{% if weight.change %} · Trend {{ weight.change }} kg{% endif %}</p>
-    {% include "chart.html" with plot=weight.plot title="Gewicht" %}
-    <p>7-Tage-Mittel · zuletzt {{ weight.trend }} kg</p>
-    {% else %}<p>Keine Messungen im Zeitraum.</p><a href="/gewicht/?range=all">Alle Messungen</a>{% endif %}
+    <div class="row"><h2>{{ metric.title }}</h2><a href="/gewicht/?{{ range_query }}#{{ metric.key }}">Verlauf →</a></div>
+    <div class="big">{{ metric.latest }} <small>{{ metric.unit }}</small></div>
+    <p>{{ metric.last|date:"d.m.Y" }}{% if metric.change %} · Trend {{ metric.change }} {{ metric.delta_unit }}{% endif %}</p>
+    {% include "chart.html" with plot=metric.plot title=metric.title %}
+    <p>7-Tage-Mittel · zuletzt {{ metric.trend }} {{ metric.unit }}{% if metric.key == "fat_mass" %} · berechnet{% endif %}</p>
   </section>
+  {% empty %}
+  <section><h2>Körper</h2><p>Keine Messungen im Zeitraum.</p><a href="/gewicht/?range=all">Alle Messungen</a></section>
+  {% endfor %}
   <section class="training">
     <div class="row"><h2>Training</h2><a href="/training/?{{ range_query }}">Auswerten →</a></div>
     {% if training.count %}

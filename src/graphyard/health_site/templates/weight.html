@@ -1,28 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Gewicht · Gesundheit{% endblock %}
-{% block heading %}Gewicht{% endblock %}
+{% block title %}Körper · Gesundheit{% endblock %}
+{% block heading %}Körper{% endblock %}
 {% block content %}
-{% if weight.samples %}
-<section>
-  <div class="row"><h2>Gewichtsverlauf</h2><small>Zuletzt am {{ weight.last|date:"d.m.Y" }}</small></div>
+{% if body %}
+{% if body|length > 1 %}
+<div class="sports">{% for metric in body %}<a href="#{{ metric.key }}">{{ metric.title }}</a>{% endfor %}</div>
+{% endif %}
+{% for metric in body %}
+<section id="{{ metric.key }}">
+  <div class="row"><h2>{{ metric.title }}</h2><small>Zuletzt am {{ metric.last|date:"d.m.Y" }}</small></div>
+  {% if metric.key == "fat_mass" %}<p>Berechnet aus Gewicht × Körperfettanteil ÷ 100. Beide Werte müssen zum exakt gleichen Zeitpunkt vorliegen und eindeutig sein.</p>{% endif %}
+  {% if metric.key == "lean_body_mass" %}<p>Die fettfreie Masse umfasst neben Muskeln auch Knochen, Organe und Wasser.</p>{% endif %}
   <div class="stats">
-    <div class="stat">Letzte Messung<strong>{{ weight.latest }} <small>kg</small></strong></div>
-    <div class="stat">7-Tage-Mittel<strong>{{ weight.trend }} <small>kg</small></strong></div>
-    <div class="stat">Trendänderung<strong>{% if weight.change %}{{ weight.change }} <small>kg</small>{% else %}–{% endif %}</strong></div>
-    <div class="stat">Pro Woche<strong>{% if weight.weekly %}{{ weight.weekly }} <small>kg</small>{% else %}–{% endif %}</strong></div>
+    <div class="stat">Letzte Messung<strong>{{ metric.latest }} <small>{{ metric.unit }}</small></strong></div>
+    <div class="stat">7-Tage-Mittel<strong>{{ metric.trend }} <small>{{ metric.unit }}</small></strong></div>
+    <div class="stat">Trendänderung<strong>{% if metric.change %}{{ metric.change }} <small>{{ metric.delta_unit }}</small>{% else %}–{% endif %}</strong></div>
+    <div class="stat">Pro Woche<strong>{% if metric.weekly %}{{ metric.weekly }} <small>{{ metric.delta_unit }}</small>{% else %}–{% endif %}</strong></div>
   </div>
-  <div class="legend"><span class="line">7-Tage-Mittel</span><span>{% if weight.step == 1 %}Messungen{% else %}Ø je {{ weight.step }} Tage{% endif %}</span></div>
-  {% include "chart.html" with plot=weight.plot title="Gewicht" %}
-  <p>Minimum {{ weight.low }} kg · Maximum {{ weight.high }} kg · {{ weight.samples|length }} Messungen</p>
+  <div class="legend"><span class="line">7-Tage-Mittel</span><span>{% if metric.step == 1 %}Messungen{% else %}Ø je {{ metric.step }} Tage{% endif %}</span></div>
+  {% include "chart.html" with plot=metric.plot title=metric.title %}
+  <p>Minimum {{ metric.low }} {{ metric.unit }} · Maximum {{ metric.high }} {{ metric.unit }} · {{ metric.samples|length }} Messungen</p>
   <details><summary>Wie wird der Trend berechnet?</summary>
-  <p>Jeder Messtag zählt einmal. Das Mittel berücksichtigt diesen und die sechs vorherigen Kalendertage. {% if weight.step > 1 %}Die Grafik mittelt Mess- und Trendwerte über Abschnitte von bis zu {{ weight.step }} Tagen. {% endif %}Nach mehr als sieben Tagen Abstand setzt die Linie neu an. Die Änderung vergleicht den ersten und letzten Trendwert im Zeitraum. Die Wochenrate rechnet diesen Unterschied auf sieben Tage um.</p></details>
+  <p>Jeder Messtag zählt einmal. Das Mittel berücksichtigt diesen und die sechs vorherigen Kalendertage. {% if metric.step > 1 %}Die Grafik mittelt Mess- und Trendwerte über Abschnitte von bis zu {{ metric.step }} Tagen. {% endif %}Nach mehr als sieben Tagen Abstand setzt die Linie neu an. Die Änderung vergleicht den ersten und letzten Trendwert im Zeitraum. Die Wochenrate rechnet diesen Unterschied auf sieben Tage um.</p></details>
 </section>
+{% endfor %}
 <section id="details">
   <h2>Messungen</h2>
-  <table>
-    <thead><tr><th>Zeitpunkt</th><th>Gewicht</th></tr></thead>
-    <tbody>{% for start,kg in details %}<tr><td>{{ start|date:"d.m.Y · H:i" }}</td><td>{{ kg }} kg</td></tr>{% endfor %}</tbody>
-  </table>
+  <div class="scroll"><table>
+    <thead><tr><th>Zeitpunkt</th><th class="type">Körpermaß</th><th>Wert</th></tr></thead>
+    <tbody>{% for start,title,value,unit in details %}<tr><td>{{ start|date:"d.m.Y · H:i:s" }}</td><td class="type">{{ title }}</td><td>{{ value }} {{ unit }}</td></tr>{% endfor %}</tbody>
+  </table></div>
   {% include "pager.html" %}
 </section>
 {% else %}<section><p>Keine Messungen im Zeitraum.</p><a href="?range=all">Alle Messungen</a></section>{% endif %}

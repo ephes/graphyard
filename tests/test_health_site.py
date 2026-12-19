@@ -194,10 +194,10 @@ def response(csv):
 def test_weight_merges_all_samples(signed_in, site):
     site.side_effect = None
     site.return_value = response(
-        ",result,table,_time,_value,sample_id\r\n"
-        ",,0,2024-01-01T10:00:00Z,55.25,a\r\n"
-        ",,0,2024-01-01T10:00:00Z,56,b\r\n"
-        ",,0,2024-01-02T10:00:00Z,56,c\r\n"
+        ",result,table,_time,_value,metric,sample_id\r\n"
+        ",,0,2024-01-01T10:00:00Z,55.25,weight_body_mass,a\r\n"
+        ",,0,2024-01-01T10:00:00Z,56,weight_body_mass,b\r\n"
+        ",,0,2024-01-02T10:00:00Z,56,weight_body_mass,c\r\n"
     )
     result = signed_in.get(
         "/gewicht/?from=2024-01-01&to=2024-01-02&bucket=other&person=bob&token=foreign"
@@ -288,7 +288,7 @@ def test_mapping_does_not_grant_privileged_accounts_access(
 
 
 def weight(day, kg):
-    return {"_time": f"2024-01-{day:02}T00:10:00Z", "_value": str(kg)}
+    return (data.local(f"2024-01-{day:02}T00:10:00Z"), kg)
 
 
 def test_range_uses_calendar_days_and_leap_years():
@@ -319,7 +319,7 @@ def test_weight_calendar_window_uses_prior_days_and_resets_after_gap():
         weight(18, 79),
     ]
     window = dashboard.Period(date(2024, 1, 8), date(2024, 1, 18), "custom")
-    result = dashboard.weight_context(rows, window)
+    result = dashboard.measurement_context(rows, window, "kg")
     assert result["latest"] == "79,0"
     assert result["trend"] == "78,0"
     assert result["change"] == "+6,0" and result["weekly"] == "+4,2"
@@ -327,25 +327,27 @@ def test_weight_calendar_window_uses_prior_days_and_resets_after_gap():
     assert len(result["plot"]["dots"]) == 5
     assert all(not label.endswith(",") for _, label in result["plot"]["ticks"])
     assert result["low"] == "72,0" and result["high"] == "79,0"
-    assert dashboard.weight_context([], window) == {}
+    assert dashboard.measurement_context([], window, "kg") == {}
 
 
 def test_weight_aggregation_and_one_day():
     start = date(2012, 1, 1)
     rows = [
-        {"_time": f"{start + timedelta(days=i)}T09:00:00Z", "_value": "68.12345"}
+        (data.local(f"{start + timedelta(days=i)}T09:00:00Z"), 68.12345)
         for i in range(4300)
         if not 2000 <= i < 2015
     ]
     for days, step in [(401, 7), (4300, 30)]:
-        result = dashboard.weight_context(
-            rows, dashboard.Period(start, start + timedelta(days=days - 1), "all")
+        result = dashboard.measurement_context(
+            rows, dashboard.Period(start, start + timedelta(days=days - 1), "all"), "kg"
         )
         assert result["step"] == step
         assert len(result["plot"]["dots"]) <= days // step + 2
         assert len(result["plot"]["paths"]) == (1 if days == 401 else 2)
         assert result["low"] == result["high"] == "68,1"
-    one = dashboard.weight_context(rows, dashboard.Period(start, start, "custom"))
+    one = dashboard.measurement_context(
+        rows, dashboard.Period(start, start, "custom"), "kg"
+    )
     assert one["change"] is None and one["weekly"] is None
     assert one["plot"]["dots"][0]["x"] == "50.000"
     assert len(one["plot"]["ticks"]) >= 2
@@ -458,7 +460,9 @@ def test_overview_and_filtered_details_use_account_only(signed_in, site):
         workout(8, 3600, 30, name="Cycling"),
     ]
     site.side_effect = [
-        response("_time,_value\n2024-03-01T10:00:00Z,77.111111\n"),
+        response(
+            "_time,_value,metric\n2024-03-01T10:00:00Z,77.111111,weight_body_mass\n"
+        ),
         workout_csv(rows),
         workout_csv(rows),
         response(""),
@@ -490,14 +494,17 @@ def test_overview_and_filtered_details_use_account_only(signed_in, site):
 def test_fractional_ticks():
     rows = [weight(1, 70), weight(2, 70.8)]
     window = dashboard.Period(date(2024, 1, 1), date(2024, 1, 2), "custom")
-    result = dashboard.weight_context(rows, window)
+    result = dashboard.measurement_context(rows, window, "kg")
     assert all(not label.endswith(",") for _, label in result["plot"]["ticks"])
 
 
 @pytest.mark.django_db
 def test_pagination_preserves_selection(signed_in, site):
     site.side_effect = [
-        response("_time,_value\n" + "2024-01-02T10:00:00Z,64.748232\n" * 32)
+        response(
+            "_time,_value,metric\n"
+            + "2024-01-02T10:00:00Z,64.748232,weight_body_mass\n" * 32
+        )
     ]
     result = signed_in.get("/gewicht/?from=2024-01-01&to=2024-01-02&page=2")
     assert result.status_code == 200 and len(result.context["details"]) == 2
@@ -566,3 +573,103 @@ def test_shorter_range_clears_unavailable_sport_consistently(signed_in, site):
     assert second.context["training"]["count"] == 31
     assert b"jetzt alle Sportarten" in second.content
     assert key.encode() not in second.content
+
+
+@pytest.mark.django_db
+def test_body_cards_trends_and_links_use_only_visible_metrics(signed_in, site):
+    csv = """_time,metric,_value
+2024-01-01T07:00:00Z,height,170
+2024-01-01T07:00:00Z,body_fat_percentage,16
+2024-01-02T07:00:00Z,weight_body_mass,80
+2024-01-02T07:00:00Z,body_fat_percentage,20
+2024-01-02T07:00:00Z,lean_body_mass,64
+2024-01-02T07:00:00Z,body_mass_index,27.7
+2024-01-03T07:00:00Z,body_fat_percentage,21
+2024-01-03T07:00:00Z,lean_body_mass,63
+2024-01-13T07:00:00Z,body_fat_percentage,22
+2024-01-14T07:00:00Z,body_fat_percentage,24
+"""
+    site.side_effect = [response(csv), response(""), response(csv)]
+    params = {"from": "2024-01-02", "to": "2024-01-14"}
+    overview = signed_in.get("/", params)
+    details = signed_in.get("/gewicht/", params)
+    for result in [overview, details]:
+        assert result.status_code == 200
+        html = result.content.decode()
+        assert html.count('class="plot"') == 5
+        assert "Körpergröße" not in html and "Taillenumfang" not in html
+        assert "Fettfreie Masse" in html and "63,5 kg" in html
+        assert "Fettmasse" in html and "16,0 kg" in html and "27,7 kg/m²" in html
+        assert (
+            "20,0 % · Trend 18,0 %" in html
+            and "+5,0" in html
+            and "Prozentpunkte" in html
+        )
+        by_key = {metric["key"]: metric for metric in result.context["body"]}
+        assert len(by_key["body_fat_percentage"]["plot"]["paths"]) == 2
+        assert len(by_key["body_fat_percentage"]["plot"]["dots"]) == 4
+        assert by_key["fat_mass"]["latest"] == "16,0"
+    assert (
+        b"/gewicht/?from=2024-01-02&amp;to=2024-01-14#lean_body_mass"
+        in overview.content
+    )
+    assert (
+        b'id="lean_body_mass"' in details.content
+        and b"exakt gleichen Zeitpunkt" in details.content
+    )
+    assert len(details.context["details"]) == 9
+    flux = site.call_args.kwargs["json"]["query"]
+    for key, unit in data.BODY_UNITS.items():
+        assert f'r.metric == "{key}" and r.units == "{unit}"' in flux
+    assert "record_" not in flux
+
+
+@pytest.mark.django_db
+def test_body_without_weight_and_all_range(signed_in, site):
+    site.side_effect = [
+        response(
+            "_time,metric,_value\n2024-01-01T10:00:00Z,waist_circumference,75\n2024-01-02T10:00:00Z,height,175\n"
+        )
+    ]
+    result = signed_in.get("/gewicht/?range=all")
+    assert result.status_code == 200 and result.context["window"].start == date(
+        2024, 1, 1
+    )
+    assert b"75,0 cm" in result.content and b"175,0 cm" in result.content
+    assert b"Gewicht" not in result.content and b"Fettmasse" not in result.content
+
+
+def test_fat_mass_requires_unambiguous_pairs_at_exact_instant():
+    window = dashboard.Period(date(2024, 10, 27), date(2024, 10, 27), "custom")
+
+    def sample(time, value, metric="weight_body_mass"):
+        return {"_time": f"2024-10-27T{time}Z", "metric": metric, "_value": str(value)}
+
+    fat = "body_fat_percentage"
+    rows = [
+        sample("00:30:00", 80),
+        sample("01:30:00", 20, fat),  # same local clock across DST
+        sample("02:00:00", 80),
+        sample("02:00:01", 20, fat),
+        sample("03:00:00", 80),
+        sample("03:00:00", 81),
+        sample("03:00:00", 20, fat),
+        sample("04:00:00", 80),
+        sample("04:00:00", 20, fat),
+        sample("04:00:00", 21, fat),
+        sample("05:00:00", 80),
+        sample("05:00:00", 110, fat),
+    ]
+    assert "fat_mass" not in {m["key"] for m in dashboard.body_context(rows, window)}
+    rows += [
+        sample("06:00:00", 70),
+        sample("06:00:00", 70),
+        sample("06:00:00", 20, fat),
+        sample("07:00:00", 80),
+        sample("07:00:00", 25, fat),
+    ]
+    derived = next(
+        m for m in dashboard.body_context(rows, window) if m["key"] == "fat_mass"
+    )
+    assert [v for _, v in derived["samples"]] == ["20,0", "14,0"]
+    assert derived["trend"] == "17,0"

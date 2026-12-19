@@ -56,11 +56,59 @@ def period(params, first: date, today: date) -> Period:
     return Period(start, today, key)
 
 
-def weight_context(rows: list[dict[str, str]], window: Period) -> dict:
-    samples = [(data.local(r["_time"]), float(r["_value"])) for r in rows]
+BODY_TITLES = {
+    "weight_body_mass": "Gewicht",
+    "body_fat_percentage": "Körperfettanteil",
+    "fat_mass": "Fettmasse",
+    "lean_body_mass": "Fettfreie Masse",
+    "body_mass_index": "BMI",
+    "height": "Körpergröße",
+    "waist_circumference": "Taillenumfang",
+}
+
+
+def body_context(rows: list[dict[str, str]], window: Period) -> list[dict]:
+    series: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
+    # Flux returns UTC timestamps. Pair before converting to local days or
+    # averaging, including across the repeated hour at the end of DST.
+    weights: dict[str, set[float]] = defaultdict(set)
+    percentages: dict[str, set[float]] = defaultdict(set)
+    for row in rows:
+        key, stamp, value = row["metric"], row["_time"], float(row["_value"])
+        series[key].append((data.local(stamp), value))
+        if key == "weight_body_mass":
+            weights[stamp].add(value)
+        elif key == "body_fat_percentage":
+            percentages[stamp].add(value)
+    for stamp, values in percentages.items():
+        kg = weights.get(stamp)
+        if kg and len(kg) == len(values) == 1:
+            (weight,) = kg
+            (percent,) = values
+            if weight > 0 and 0 <= percent <= 100:
+                series["fat_mass"].append((data.local(stamp), weight * percent / 100))
+
+    metrics = []
+    for key, title in BODY_TITLES.items():
+        unit = "kg/m²" if key == "body_mass_index" else data.BODY_UNITS.get(key, "kg")
+        metric = measurement_context(series[key], window, unit)
+        if metric:
+            metric.update(
+                key=key,
+                title=title,
+                unit=unit,
+                delta_unit="Prozentpunkte" if unit == "%" else unit,
+            )
+            metrics.append(metric)
+    return metrics
+
+
+def measurement_context(
+    samples: list[tuple[datetime, float]], window: Period, unit: str
+) -> dict:
     by_day: dict[date, list[float]] = defaultdict(list)
-    for when, kg in samples:
-        by_day[when.date()].append(kg)
+    for when, value in samples:
+        by_day[when.date()].append(value)
     selected = [(t, v) for t, v in samples if window.start <= t.date() <= window.end]
     if not selected:
         return {}
@@ -97,7 +145,7 @@ def weight_context(rows: list[dict[str, str]], window: Period) -> dict:
                     Mark(
                         last,
                         value,
-                        f"{last:%d.%m.%Y} · {decimal(value)} kg · Trend {decimal(trend[last])} kg",
+                        f"{last:%d.%m.%Y} · {decimal(value)} {unit} · Trend {decimal(trend[last])} {unit}",
                         trend[last] if i == 0 else None,
                         gap,
                     )
@@ -109,14 +157,14 @@ def weight_context(rows: list[dict[str, str]], window: Period) -> dict:
                 Mark(
                     last,
                     avg,
-                    f"{first:%d.%m.%y} – {last:%d.%m.%y} · Ø {decimal(avg)} kg · Ø Trend {decimal(smoothed)} kg",
+                    f"{first:%d.%m.%y} – {last:%d.%m.%y} · Ø {decimal(avg)} {unit} · Ø Trend {decimal(smoothed)} {unit}",
                     smoothed,
                     gap,
                 )
             )
     values = [v for _, v in selected]
     return {
-        "plot": chart(marks, window.start, window.end, "kg"),
+        "plot": chart(marks, window.start, window.end, unit),
         "step": step,
         "samples": [(t, decimal(v)) for t, v in reversed(selected)],
         "latest": decimal(values[-1]),
@@ -291,10 +339,10 @@ def context(account: dict[str, str], params, page: str) -> dict:
         window = period(params, date(1970, 1, 1), today)
     except ValueError:
         return {"invalid": True, "page": page}
-    weights, workouts = [], []
+    measurements, workouts = [], []
     if page != "workouts":
-        weights = list(
-            data.query(account, data.WEIGHT, window.start - 6 * DAY, window.end)
+        measurements = list(
+            data.query(account, data.BODY, window.start - 6 * DAY, window.end)
         )
     if page != "weight":
         workouts = [
@@ -304,25 +352,33 @@ def context(account: dict[str, str], params, page: str) -> dict:
     if window.key == "all":
         first = min(
             [today]
-            + [data.local(r["_time"]).date() for r in weights]
+            + [data.local(r["_time"]).date() for r in measurements]
             + [w.start.date() for w in workouts]
         )
         window = Period(first, today, "all")
     sport = params.get("sport", "") if page == "workouts" else ""
-    weight = weight_context(weights, window)
+    body = body_context(measurements, window)
     training = workout_context(workouts, window, sport)
     query = window.params()
     if training["sport"]:
         query["sport"] = training["sport"]
-    rows = (
-        weight.get("samples", []) if page == "weight" else training.get("workouts", [])
-    )
+    rows = training.get("workouts", [])
+    if page == "weight":
+        rows = sorted(
+            [
+                (when, metric["title"], value, metric["unit"])
+                for metric in body
+                for when, value in metric["samples"]
+            ],
+            key=lambda row: row[0].timestamp(),
+            reverse=True,
+        )
     return {
         "page": page,
         "window": window,
         "presets": PRESETS.items(),
         "today": today,
-        "weight": weight,
+        "body": body,
         "training": training,
         "range_query": urlencode(window.params()),
         "query": urlencode(query),

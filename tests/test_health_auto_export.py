@@ -253,3 +253,23 @@ def test_write_timeout_override_replaces_configured_timeout(settings, monkeypatc
         with pytest.raises(RuntimeError):
             influx.write_influx_points([], bucket="b", timeout_seconds=override)
     assert seen == [10.0, 30.0, None]
+
+
+def test_healthpush_body_samples_preserve_metric_unit_and_quantity(client, writes):
+    fields = [
+        ("weight_body_mass", "kg", 75.5),
+        ("body_fat_percentage", "%", 29.1),
+        ("lean_body_mass", "kg", 53.5),
+        ("body_mass_index", "count", 24.7),
+        ("height", "cm", 175.5),
+        ("waist_circumference", "cm", 88.5),
+    ]
+    for name, units, value in fields:
+        sample = {"date": DATE, "source": "Synthetic", "qty": value}
+        metric = {"name": name, "units": units, "data": [sample]}
+        assert push(client, {"data": {"metrics": [metric]}}).status_code == 204
+        line = writes[-1][1]
+        assert f"metric={name}," in line and f"units={units} " in line
+        assert f"qty={value}," in line and line.rstrip().endswith(
+            " 1767446116000000000"
+        )

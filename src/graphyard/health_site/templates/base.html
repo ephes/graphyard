@@ -17,7 +17,7 @@
   </a>
   <nav aria-label="Seiten">
     <a href="/?{{ range_query }}" {% if page == 'overview' %}aria-current="page"{% endif %}>Übersicht</a>
-    <a href="/gewicht/?{{ range_query }}" {% if page == 'weight' %}aria-current="page"{% endif %}>Gewicht</a>
+    <a href="/gewicht/?{{ range_query }}" {% if page == 'weight' %}aria-current="page"{% endif %}>Körper</a>
     <a href="/training/?{{ range_query }}" {% if page == 'workouts' %}aria-current="page"{% endif %}>Training</a>
   </nav>
   <form method="post" action="/logout/">{% csrf_token %}<button class="plain">Abmelden</button></form>

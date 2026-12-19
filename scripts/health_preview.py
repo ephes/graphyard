@@ -35,14 +35,27 @@ def pages() -> dict[str, str]:
     client.force_login(get_user_model().objects.create_user(username="preview"))
     today = datetime.now(ZoneInfo("Europe/Berlin")).date()
     rng = random.Random(17)
-    weights, workouts = [], []
+    body, workouts = [], []
     for age in reversed(range(4383)):
         day = today - timedelta(days=age)
         if 1100 < age < 1310 or 32 < age < 45:
             continue
         if rng.random() > 0.14:
             kg = 74 + 3 * math.sin(age / 223) + math.sin(age / 20) + rng.gauss(0, 0.55)
-            weights.append({"_time": f"{day}T06:00:00Z", "_value": str(kg)})
+            percent = 20 + 2 * math.sin(age / 223)
+            for metric, value in (
+                ("weight_body_mass", kg),
+                ("body_fat_percentage", percent),
+                ("lean_body_mass", kg * (1 - percent / 100)),
+                ("body_mass_index", kg / 1.8**2),
+            ):
+                body.append(
+                    {
+                        "_time": f"{day}T06:00:00Z",
+                        "_value": str(value),
+                        "metric": metric,
+                    }
+                )
         if day.weekday() in (1, 3, 5, 6) and rng.random() > 0.15:
             name = {3: "Strength Training", 6: "Cycling"}.get(day.weekday(), "Running")
             duration = rng.randrange(1200, 4800)
@@ -61,7 +74,7 @@ def pages() -> dict[str, str]:
                     "record_0": json.dumps(record),
                 }
             )
-    fixtures = {data.WEIGHT: weights, data.WORKOUTS: workouts[::-1]}
+    fixtures = {data.BODY: body, data.WORKOUTS: workouts[::-1]}
     result = {}
     with patch.object(
         data,
@@ -82,6 +95,11 @@ def pages() -> dict[str, str]:
         }.items():
             response = client.get(path, secure=True)
             assert response.status_code == 200 and b'class="plot"' in response.content
+            if key in {"overview", "weight", "history"}:
+                assert (
+                    b"Fettmasse" in response.content
+                    and b"Fettfreie Masse" in response.content
+                )
             result[key] = response.content.decode()
     return result
 

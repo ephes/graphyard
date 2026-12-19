@@ -10,7 +10,10 @@ Home Assistant oder ein Sprachmodell.
 1. In Health Auto Export Premium den gewünschten Lesezugriff auf Apple Health
    erlauben. Zwei Automationen vom Typ **REST API** anlegen. Als Datentyp einmal
    **Health Metrics** und einmal **Workouts** wählen. Für die Withings-Waage
-   unter den Metriken **Body Mass** auswählen.
+   unter den Metriken **Body Mass** und die gewünschten Körpermaße auswählen.
+   Das [Dashboard](health-site.md#körper) beschreibt Namen und Einheiten der
+   Einzelwerte von HealthPush. Der Empfänger übernimmt auch andere Namen
+   und Einheiten unverändert als getrennte Reihen.
 2. In beiden Automationen die URL
    `https://graphyard.home.xn--wersdrfer-47a.de/v1/health-auto-export` und unter
    **HTTP Headers** den Schlüssel `Authorization` mit dem Wert

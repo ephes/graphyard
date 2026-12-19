@@ -46,11 +46,34 @@ tippe es an oder gehe nach dem Fokussieren mit den Pfeiltasten durch die
 Werte. Escape schließt den Hinweis. Die Tabellen zeigen jeweils 30 Einträge,
 neueste zuerst.
 
-### Gewicht
+### Körper
 
-Die Ansicht vereint alle [Gewichtsmessungen](health-auto-export.md)
-(`weight_body_mass`, kg, `qty`) über die Sample-Serien hinweg. Die Punkte
-zeigen Rohwerte. Für die Linie zählt jeder Messtag gleich. Das Mittel
+Unter `/gewicht/` und als Kacheln in der Übersicht erscheinen nur Reihen mit
+Werten im gewählten Zeitraum. Der Link „Verlauf“ springt zum passenden
+Diagramm. Die Tabelle enthält alle angezeigten Körpermaße, neueste zuerst.
+
+Die Seite liest [Einzelwerte](health-auto-export.md) aus `health_metric`
+(Feld `qty`) über die Sample-Serien hinweg.
+
+| Körpermaß | Metrik | Einheit im Export |
+| --- | --- | --- |
+| Gewicht | weight_body_mass | kg |
+| Körperfettanteil | body_fat_percentage | % (0 bis 100) |
+| Fettfreie Masse | lean_body_mass | kg |
+| BMI | body_mass_index | count (Anzeige in kg/m²) |
+| Körpergröße | height | cm |
+| Taillenumfang | waist_circumference | cm |
+
+Die **Fettmasse** ist Gewicht in kg × Körperfettanteil ÷ 100. Dafür zählt
+der exakt gleiche UTC-Zeitstempel (bei HealthPush dieselbe Sekunde).
+Wir kombinieren nur eindeutige Werte, unabhängig von der Quelle. Mehrfach
+identische Paare zählen einmal. Bei widersprüchlichen Werten, fehlendem
+Partner, Gewicht ≤ 0 oder Anteil außerhalb von 0 bis 100 % entfällt das Paar.
+Erst danach berechnen wir Tagesmittel. Die fettfreie Masse stammt direkt
+aus Health. Muskelmasse, Knochenmasse und Wasseranteil werden nicht geschätzt.
+
+Die Punkte zeigen Einzelwerte. Änderungen des Fettanteils sind in
+Prozentpunkten angegeben. Für die Linie zählt jeder Messtag gleich. Das Mittel
 berücksichtigt den jeweiligen Tag und die sechs vorherigen Kalendertage,
 auch vor dem gewählten Beginn. Tage ohne Messung tragen nichts bei.
 Mehr als sieben Tage Abstand unterbrechen die Linie. Über 400 bzw. 2800 Tage
@@ -87,7 +110,7 @@ Original liefern. Der Server liest dafür die von `record_chunks` bezeichneten
 Felder `record_0` bis `record_N`. Fehlende oder unbekannte Strecken werden
 nicht geschätzt. Das Original gelangt nicht in die Seite. Die festen,
 kontogebundenen Abfragen nutzen die Berliner Tagesgrenzen des Zeitraums,
-beim Gewicht zusätzlich sechs Tage Vorlauf. Die Seite verarbeitet das
+bei den Körpermaßen zusätzlich sechs Tage Vorlauf. Die Seite verarbeitet das
 Original je Training einzeln und filtert die Sportart im Serverprozess. Die
 Diagramme sind SVG, mit lokalem JavaScript für die Bedienung und ohne CDN.
 
