@@ -66,7 +66,9 @@ Stunden und, soweit bekannt, Kilometer je ISO-Woche ab Montag, bei mehr
 als 370 Tagen je Kalendermonat. Randperioden enthalten nur die gewählten
 Tage. Die Dauer in der Tabelle steht in h:mm:ss.
 
-Wähle für den Tempovergleich eine einzelne Sportart. Der Durchschnitt
+Wähle für den Tempovergleich eine einzelne Sportart. Hat sie im neuen
+Zeitraum keine Einheiten, zeigt die Seite wieder alle verfügbaren Sportarten
+und weist auf den zurückgesetzten Filter hin. Der Durchschnitt
 in km/h ist die Summe der Distanzen geteilt durch die Summe der zugehörigen
 Stunden. Nur Einheiten mit positiver Strecke und Dauer zählen. Die Linie
 nutzt die aktuelle und bis zu drei vorherige Kalenderperioden, die Punkte

@@ -3,6 +3,9 @@
 {% block heading %}Training{% endblock %}
 {% block content %}
 <div class="training">
+{% if training.cleared and training.sports %}
+<p>Keine Einheiten der gewählten Sportart im Zeitraum. Du siehst jetzt alle Sportarten.</p>
+{% endif %}
 {% if training.sports %}
 <div class="sports" aria-label="Sportart">
   <a {% if not training.sport %}aria-current="true"{% endif %} href="?{{ range_query }}">Alle</a>

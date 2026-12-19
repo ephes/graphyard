@@ -169,6 +169,9 @@ def period_start(day: date, monthly: bool) -> date:
 
 def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
     names = {sport_key(w.name): w.name for w in rows}
+    cleared = bool(sport and sport not in names)
+    if cleared:
+        sport = ""
     items = []
     counts: dict[str, int] = defaultdict(int)
     for workout in rows:
@@ -180,7 +183,7 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
         (key, name, counts[name])
         for key, name in sorted(names.items(), key=lambda pair: pair[1])
     ]
-    result: dict = {"sports": sports, "sport": sport if sport in names else ""}
+    result: dict = {"sports": sports, "sport": sport, "cleared": cleared}
     if not items:
         return result
 
@@ -308,8 +311,8 @@ def context(account: dict[str, str], params, page: str) -> dict:
     weight = weight_context(weights, window)
     training = workout_context(workouts, window, sport)
     query = window.params()
-    if sport:
-        query["sport"] = sport
+    if training["sport"]:
+        query["sport"] = training["sport"]
     rows = (
         weight.get("samples", []) if page == "weight" else training.get("workouts", [])
     )

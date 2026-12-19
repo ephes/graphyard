@@ -5,7 +5,7 @@ import io
 import json
 import re
 from contextlib import nullcontext
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import Mock
 
 import httpx
@@ -524,3 +524,21 @@ def test_partial_edge_weeks_use_bar_centres_and_week_numbers():
     )
     positions = result["volume"][0]["labels"]
     assert positions == [("16.67", "KW 09"), ("50.00", "KW 10"), ("83.33", "KW 11")]
+
+
+@pytest.mark.django_db
+def test_shorter_range_clears_unavailable_sport_consistently(signed_in, site):
+    key = dashboard.sport_key("Cycling")
+    run = dict(workout(28, 3600, 12), _time=datetime.now(data.BERLIN).isoformat())
+    site.side_effect = [
+        workout_csv([run, workout(8, 3600, 30, name="Cycling")]),
+        workout_csv([run] * 31),
+    ]
+    first = signed_in.get("/training/", {"range": "all", "sport": key})
+    assert first.context["training"]["name"] == "Cycling"
+    assert f"range=30&amp;sport={key}".encode() in first.content
+    second = signed_in.get("/training/", {"range": "30", "sport": key})
+    assert second.context["training"]["sport"] == ""
+    assert second.context["training"]["count"] == 31
+    assert b"jetzt alle Sportarten" in second.content
+    assert key.encode() not in second.content
