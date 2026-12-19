@@ -12,10 +12,21 @@ if TYPE_CHECKING:
     from .dashboard import Workout
 
 WEEK = timedelta(weeks=1)
+RUNNING = {"Running", "Laufen"}
+DEFAULT_PACE = 360
+
+
+def valid_run(w: Workout) -> bool:
+    return (
+        w.name in RUNNING
+        and w.km is not None
+        and w.km >= 1
+        and 150 <= w.seconds / w.km <= 900
+    )
 
 
 def uses_pace(name: str) -> bool:
-    return name in {"Running", "Walking", "Hiking", "Laufen", "Gehen", "Wandern"}
+    return name in RUNNING or name in {"Walking", "Hiking", "Gehen", "Wandern"}
 
 
 def limits(name: str) -> tuple[int, int, int]:

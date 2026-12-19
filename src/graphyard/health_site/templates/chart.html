@@ -3,11 +3,13 @@
     {% for y,label in plot.ticks %}<span class="axis y" style="top:{{ y }}%">{{ label }}</span>{% endfor %}
     <svg aria-hidden="true">
       {% for y,label in plot.ticks %}<line x2="100%" y1="{{ y }}%" y2="{{ y }}%" stroke="#e1e9ec"/>{% endfor %}
+      {% if plot.target_y %}<line class="target" x2="100%" y1="{{ plot.target_y }}%" y2="{{ plot.target_y }}%"/>{% endif %}
       {% for dot in plot.dots %}
         {% if plot.bars %}<rect x="{{ dot.left }}%" y="{{ dot.y }}%" width="{{ plot.width }}%" height="{{ dot.height }}%" rx="2" data-label="{{ dot.label }}"/>
-        {% else %}<circle cx="{{ dot.x }}%" cy="{{ dot.y }}%" r="2.3" data-label="{{ dot.label }}"/>{% endif %}
+        {% else %}<circle cx="{{ dot.x }}%" cy="{{ dot.y }}%" {% if dot.average %}class="average" r="3.1"{% else %}r="2.3"{% endif %} data-label="{{ dot.label }}"/>{% endif %}
       {% endfor %}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" overflow="visible">
+        {% for path in plot.averages %}<polyline class="average" points="{{ path }}"/>{% endfor %}
         {% for path in plot.paths %}<polyline points="{{ path }}"/>{% endfor %}
       </svg>
     </svg>

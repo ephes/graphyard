@@ -104,7 +104,7 @@ def pages() -> dict[str, str]:
             "weight": "/gewicht/",
             "history": "/gewicht/?range=all",
             "training": "/training/",
-            "running": "/training/?sport=" + dashboard.sport_key("Running"),
+            "running": "/training/?range=90&sport=" + dashboard.sport_key("Running"),
             "strength": "/training/?sport=" + dashboard.sport_key("Strength Training"),
         }.items():
             response = client.get(path, secure=True)
@@ -113,6 +113,12 @@ def pages() -> dict[str, str]:
                 assert b"<progress" in response.content
             else:
                 assert b'class="plot"' in response.content
+            if key in {"training", "running"}:
+                assert response.content.count(b'<line class="target"') == 1
+                assert b'<polyline class="average"' in response.content
+                assert (
+                    "Ø pro Monat" if key == "training" else "Ø pro Woche"
+                ) in response.content.decode()
             if key in {"overview", "weight", "history"}:
                 assert (
                     b"Fettmasse" in response.content

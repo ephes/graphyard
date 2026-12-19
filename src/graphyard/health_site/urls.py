@@ -57,7 +57,8 @@ def dashboard(request: HttpRequest, *, page: str = "overview") -> HttpResponse:
             return goals.page(request, account)
         if request.method == "POST":
             return HttpResponseNotAllowed(["GET", "HEAD"])
-        context = reports.context(account, request.GET, page)
+        goal = goals.running_target(request) if page != "weight" else None
+        context = reports.context(account, request.GET, page, goal)
         return render(
             request,
             f"{page}.html",

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Track [running pace](docs/health-site.md#laufpace) over five years by default.
+  Compare individual runs, distance-weighted averages and a rolling trend with
+  a private, editable target (suggested pace under 6:00 min/km). See progress
+  on the overview and compare the selected range with the preceding period.
+
 - Compare training pace and speed by sport and distance band, whole-workout
   bests, weekly volume against four prior weeks and monthly longest workouts.
   Set private recurring goals at `/ziele/` and accept optional history-based

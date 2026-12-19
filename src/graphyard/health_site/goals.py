@@ -14,7 +14,7 @@ from . import data
 from .charts import pace
 from .dashboard import Workout, period_start, sport_key
 from .sports import sport_label
-from .training import WEEK, band, bands, limits, uses_pace
+from .training import DEFAULT_PACE, WEEK, band, bands, limits, uses_pace
 
 KINDS = {
     "sessions": "Einheiten pro Woche",
@@ -26,6 +26,41 @@ for prefix, sport in [("pace", "Running"), ("speed", "Cycling")]:
     for i, label in enumerate(bands(sport)):
         unit = "Pace (min/km)" if prefix == "pace" else "Rad (km/h)"
         KINDS[f"{prefix}{i}"] = f"{unit} · {label} · pro Monat"
+
+
+RUN_GOAL = {"sport": "Running", "kind": "running_average"}
+
+
+def running_target(request: HttpRequest) -> int | None:
+    from .models import TrainingGoal
+
+    target = (
+        TrainingGoal.objects.filter(owner=request.user, **RUN_GOAL)
+        .values_list("target", flat=True)
+        .first()
+    )
+    return int(target) if target is not None else None
+
+
+def parse_pace(text: str) -> Decimal:
+    if not re.fullmatch(r"[0-9]{1,2}:[0-5][0-9]", text):
+        raise forms.ValidationError(
+            "Pace in Minuten und Sekunden eingeben, z. B. 5:30."
+        )
+    minutes, seconds = text.split(":")
+    return Decimal(60 * int(minutes) + int(seconds))
+
+
+class RunningForm(forms.Form):
+    running_pace = forms.CharField(label="Schneller als (min/km)", max_length=5)
+
+    def clean_running_pace(self) -> Decimal:
+        value = parse_pace(self.cleaned_data["running_pace"])
+        if not 150 < value <= 900:
+            raise forms.ValidationError(
+                "Bitte einen Wert über 2:30 bis 15:00 eingeben."
+            )
+        return value
 
 
 class GoalForm(forms.Form):
@@ -50,12 +85,7 @@ class GoalForm(forms.Form):
         if kind.startswith("pace"):
             if not uses_pace(name):
                 raise forms.ValidationError("Pace gilt für Laufen, Gehen und Wandern.")
-            if not re.fullmatch(r"[0-9]{1,2}:[0-5][0-9]", text):
-                raise forms.ValidationError(
-                    "Pace in Minuten und Sekunden eingeben, z. B. 5:30."
-                )
-            minutes, seconds = text.split(":")
-            value = Decimal(60 * int(minutes) + int(seconds))
+            value = parse_pace(text)
         else:
             if kind.startswith("speed") and limits(name) != limits("Cycling"):
                 raise forms.ValidationError(
@@ -169,7 +199,20 @@ def page(request: HttpRequest, account: dict[str, str]) -> HttpResponse:
 
     now = datetime.now(data.BERLIN)
     today = now.date()
-    saved = list(owned.order_by("sport", "kind"))
+    target = owned.filter(**RUN_GOAL).first()
+    editing = request.method == "POST" and "running_pace" in request.POST
+    running_form = RunningForm(
+        request.POST if editing else None,
+        initial={"running_pace": pace(int(target.target) if target else DEFAULT_PACE)},
+    )
+    if running_form.is_valid():
+        owned.update_or_create(
+            owner=request.user,
+            **RUN_GOAL,
+            defaults={"target": running_form.cleaned_data["running_pace"]},
+        )
+        return redirect("goals")
+    saved = list(owned.exclude(**RUN_GOAL).order_by("sport", "kind"))
     first = period_start(today, False) - 8 * WEEK
     if any(g.kind == "year" for g in saved):
         first = min(today.replace(month=1, day=1), first)
@@ -183,7 +226,9 @@ def page(request: HttpRequest, account: dict[str, str]) -> HttpResponse:
         | {g.sport for g in saved},
         key=sport_label,
     )
-    form = GoalForm(names, request.POST if request.method == "POST" else None)
+    form = GoalForm(
+        names, request.POST if request.method == "POST" and not editing else None
+    )
     if form.is_valid():
         values = form.cleaned_data
         owned.update_or_create(
@@ -213,6 +258,13 @@ def page(request: HttpRequest, account: dict[str, str]) -> HttpResponse:
     return render(
         request,
         "goals.html",
-        {"page": "goals", "form": form, "cards": cards, "ideas": ideas},
-        status=400 if form.is_bound else 200,
+        {
+            "page": "goals",
+            "form": form,
+            "cards": cards,
+            "ideas": ideas,
+            "running_form": running_form,
+            "running_goal": target,
+        },
+        status=400 if form.is_bound or running_form.is_bound else 200,
     )

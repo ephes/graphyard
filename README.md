@@ -61,7 +61,7 @@ See [release cache policy](docs/inventory.md) for transport limits.
 
 ## Apple Health
 
-See the [separate personal dashboard](docs/health-site.md) for weight and body composition trends, quarterly pace and speed comparisons by distance, weekly volume and personal training goals.
+See the [separate personal dashboard](docs/health-site.md) for weight and body composition trends, running pace trends against a personal target, quarterly comparisons by distance, weekly volume and personal training goals.
 
 See [Health Auto Export](docs/health-auto-export.md) for private metric and
 workout ingestion and iPhone setup.

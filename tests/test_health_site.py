@@ -58,7 +58,7 @@ def site(settings, monkeypatch):
 
 
 @pytest.fixture
-def signed_in(client, django_user_model):
+def signed_in(client, django_user_model, goal_table):
     client.force_login(django_user_model.objects.create_user(username="alice"))
     return client
 
@@ -388,8 +388,8 @@ def test_speed_uses_matching_totals_only_and_no_mixed_sports():
     rows = [
         workout(28, 3600, 12),
         workout(21, 3600, 0),
-        workout(11, 60, 1),
-        workout(10, 3540, 9),
+        workout(11, 360, 1),
+        workout(10, 3240, 9),
         workout(9, 1800, None),
         workout(8, 3600, 30, name="Cycling"),
     ]
@@ -404,7 +404,9 @@ def test_speed_uses_matching_totals_only_and_no_mixed_sports():
     assert result["km"] == "22,0" and result["duration"] == "3 h 30 min"
     assert "5:00 min/km" in result["best"]
     assert len(result["speed_plot"]["paths"]) == 1
-    assert "Trend 5:27 min/km" in result["speed_plot"]["dots"][-1]["label"]
+    assert any(
+        "Trend 5:27 min/km" in dot["label"] for dot in result["speed_plot"]["dots"]
+    )
     assert len(result["volume"]) == 3
     assert len(result["volume"][0]["dots"]) == 5
     assert result["volume"][0]["dots"][0]["height"] == "0.000"
@@ -911,3 +913,132 @@ def test_pace_ticks_use_minutes_and_seconds():
         "min/km",
     )
     assert [label for _, label in plot["ticks"]] == ["4:00", "5:00", "6:00", "7:00"]
+
+
+def test_running_pace_weights_and_previous_berlin_period(signed_in, site):
+    rows = [
+        session("2024-03-27T22:59:59Z", 5, 1200),  # before both three-day ranges
+        session("2024-03-27T23:00:00Z", 2, 840),
+        session("2024-03-30T22:59:59Z", 2, 720),
+        session("2024-03-30T23:00:00Z", 1, 420),
+        session("2024-03-31T22:00:00Z", 3, 900, "Laufen"),
+        session("2024-04-02T21:59:59Z", 1, 360),
+        session("2024-04-01T10:00:00Z", 3, 900, "Walking"),
+    ]
+    window = dashboard.Period(date(2024, 3, 31), date(2024, 4, 2), "custom")
+    result = dashboard.workout_context(rows, window, "")
+    run = result["running"]
+    assert result["count"] == 4 and run["count"] == 3
+    assert run["average"] == "5:36" and run["reached"]
+    assert run["previous"] == "6:30" and run["change"] == "−0:54"
+    assert run["month"] == date(2024, 4, 1) and run["best"] == "5:15"
+    assert run["share"] == "33,3" and run["faster"] == 1
+    assert run["suggested"] and run["target"] == "6:00"
+    plot = run["plot"]
+    assert len(plot["averages"]) == len(plot["paths"]) == 1
+    assert len(plot["dots"]) == 5
+    assert "KW 14/2024 · Ø 5:15 min/km · Trend 5:36" in next(
+        dot["label"] for dot in plot["dots"] if "KW 14" in dot["label"]
+    )
+    site.side_effect = [response("")]
+    # 35 days reach further back than the four full weeks for the volume bars.
+    result = signed_in.get("/training/?from=2024-03-31&to=2024-05-04")
+    start = int(datetime(2024, 2, 25, tzinfo=data.BERLIN).timestamp())
+    assert f"range(start: {start}," in site.call_args.kwargs["json"]["query"]
+    assert b"Keine auswertbaren" in result.content
+
+
+def test_running_limits_and_empty_periods():
+    window = dashboard.Period(date(2024, 3, 1), date(2025, 4, 30), "custom")
+    invalid = [
+        session("2024-03-01T10:00Z", km, seconds)
+        for km, seconds in [(None, 300), (0.99, 300), (1, 149), (1, 901), (1, 0)]
+    ]
+    for rows in [[], invalid]:
+        result = dashboard.workout_context(rows, window, "")
+        assert result["running"] == {"target": "6:00", "suggested": True}
+        assert "speed_plot" not in result
+    rows = invalid + [
+        session("2024-03-31T21:59:59Z", 1, 150),
+        session("2024-03-31T22:00:00Z", 1, 900),
+        session("2024-10-01T10:00:00Z", 4, 1200),
+    ]
+    result = dashboard.workout_context(rows, window, "")
+    run = result["running"]
+    assert result["count"] == len(rows) and run["count"] == 3
+    assert run["average"] == "6:15" and not run["reached"]
+    assert run["change"] is None
+    plot = run["plot"]
+    assert len(plot["averages"]) == len(plot["paths"]) == 1
+    labels = [d["label"] for d in plot["dots"] if d["average"]]
+    assert len(labels) == 3
+    assert "03/2024 · Ø 2:30" in labels[0]
+    assert "04/2024 · Ø 15:00" in labels[1]
+    assert "Trend 5:00" in labels[2]
+    cycling = [session("2024-04-01T10:00:00Z", 1, 90, "Cycling")]
+    bike = dashboard.workout_context(
+        rows + cycling, window, dashboard.sport_key("Cycling")
+    )
+    assert "running" not in bike and bike["speed"] == "40,0"
+
+
+def test_running_axis_and_target_outside_observed_range():
+    start = date(2024, 3, 1)
+    plot = dashboard.chart(
+        [
+            dashboard.Mark(start, 345, "fast", 345),
+            dashboard.Mark(start, 360, "slow", 355),
+        ],
+        start,
+        start,
+        "min/km",
+        target=405,
+    )
+    ticks = {label: float(y) for y, label in plot["ticks"]}
+    assert ticks["5:45"] < ticks["6:00"] < ticks["6:45"]
+    assert float(plot["target_y"]) == ticks["6:45"] <= 100
+    assert [float(d["y"]) for d in plot["dots"]] == [ticks["5:45"], ticks["6:00"]]
+
+
+def test_running_goal_and_overview_are_private(
+    goal_table, signed_in, site, settings, django_user_model
+):
+    bob = django_user_model.objects.create_user(username="bob")
+    settings.HEALTH_ACCOUNTS = {
+        **settings.HEALTH_ACCOUNTS,
+        "bob": {"bucket": "other", "token": "fake"},
+    }
+    row = dict(workout(1, 1800, 5), _time=datetime.now(data.BERLIN).isoformat())
+    site.side_effect = lambda *a, **kw: (
+        response("") if "health_metric" in kw["json"]["query"] else workout_csv([row])
+    )
+    page = signed_in.get("/training/")
+    assert page.context["window"].key == "5y"
+    assert page.content.count(b'<line class="target"') == 1
+    assert b"6:00 min/km (Vorschlag)" in page.content
+    assert b"Ziel offen" in page.content and b"0,0 %" in page.content
+    assert not goal_table.objects.exists()
+    for value in ("2:30", "5:60", "15:01"):
+        assert signed_in.post("/ziele/", {"running_pace": value}).status_code == 400
+    for value in ("5:45", "6:10"):
+        assert (
+            signed_in.post("/ziele/", {"running_pace": value, "owner": bob.pk}).url
+            == "/ziele/"
+        )
+    goal = goal_table.objects.get()
+    assert goal.target == 370 and goal.owner.username == "alice"
+    assert b'value="6:10"' in signed_in.get("/ziele/").content
+    for path in ("/", "/training/"):
+        page = signed_in.get(path)
+        assert b"Ziel erreicht" in page.content and b"6:10 min/km" in page.content
+        assert page.context["training"]["running"]["share"] == "100,0"
+    signed_in.force_login(bob)
+    assert (
+        b"6:00 min/km (Vorschlag)"
+        in signed_in.get("/", {"owner": goal.owner.pk}).content
+    )
+    assert signed_in.post("/ziele/", {"delete": goal.pk}).status_code == 302
+    assert goal_table.objects.exists()
+    signed_in.force_login(goal.owner)
+    assert signed_in.post("/ziele/", {"delete": goal.pk}).status_code == 302
+    assert b"6:00 min/km (Vorschlag)" in signed_in.get("/training/").content

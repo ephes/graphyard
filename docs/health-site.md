@@ -39,6 +39,9 @@ Den neuen Versuch nur von der Anmeldeseite aus starten.
 ## Zeitraum und Bedienung
 
 Die Übersicht öffnet die letzten 90 Tage und verlinkt auf beide Detailseiten.
+Die Trainingsseite startet ohne Zeitangabe mit fünf Jahren. Die Pace-Kachel
+zeigt den Schnitt im gewählten Zeitraum, den Zielstatus, den Anteil schnellerer
+Läufe und Links zum gleichen Zeitraum sowie zum Fünfjahresverlauf.
 30 oder 90 Tage und ein oder fünf Jahre enden heute. „Alles“ beginnt beim
 ersten Eintrag der Ansicht. Unter „Zeitraum wählen“ sind Von und Bis inklusive.
 Maßgeblich ist der Kalendertag in Europe/Berlin. Zeige auf ein Diagramm,
@@ -92,13 +95,43 @@ Die Dauer einzelner Trainings steht in der Tabelle in h:mm:ss. Die Seite
 zeigt bekannte Sportarten auf Deutsch an. Für unbekannte Namen und als
 Grundlage des Sportfilters bleibt die Bezeichnung aus dem Export erhalten.
 
+#### Laufpace
+
+Oben unter `/training/` siehst du bei „Alle“ die Läufe aus den Exporten
+„Running“ und „Laufen“. Ein einzelner Sportfilter beschränkt die Auswertung
+auf diesen Exportnamen. Oben im Diagramm ist schneller. Die blassen Punkte
+zeigen einzelne Läufe. Die grüne Linie verbindet die Wochenmittel, bei mehr
+als 370 Tagen die Monatsmittel. Die violette Linie zeigt den Schnitt über die
+aktuelle und bis zu drei vorherige Kalenderperioden innerhalb der Auswahl.
+Perioden ohne Lauf unterbrechen die Linien.
+
+Für alle Schnitte gilt Gesamtzeit geteilt durch Gesamtstrecke in Kilometern.
+Es zählen Läufe ab 1 km mit 2:30 bis 15:00 min/km einschließlich der Grenzen.
+Das gilt auch für die Laufbestwerte und den Quartalsvergleich. Umfang und
+Einheitenliste bleiben vollständig. Der beste Monat hat die niedrigste
+Durchschnittspace innerhalb der Auswahl, auch bei Teilmonaten.
+Die Änderung in min/km vergleicht den Schnitt mit den gleich vielen Tagen
+direkt davor. Minus bedeutet schneller. Fehlen dort gültige Läufe, etwa bei
+„Alles“, steht ein Strich. Für den Vergleich beginnt die Trainingsabfrage
+gegebenenfalls früher als der Vorlauf für die Wochenbalken.
+
+Die gestrichelte Linie markiert das persönliche Ziel. Unter
+`/ziele/` kannst du den Vorschlag von 6:00 min/km
+durch einen Wert über 2:30 bis einschließlich 15:00 ersetzen und wieder
+zurücksetzen. Das Ziel gilt für den Durchschnitt aller ausgewerteten Läufe
+und bleibt unabhängig von den Monatszielen je Distanzklasse. Der Anteil
+zählt jeden gültigen Lauf einmal. Für beide Vergleiche muss die ungerundete
+Pace strikt unter dem Ziel liegen. Die Anzeige rundet auf ganze Sekunden.
+
+#### Tempo und Umfang je Sportart
+
 Wähle für den Tempovergleich eine einzelne Sportart. Hat sie im neuen
 Zeitraum keine Einheiten, zeigt die Seite wieder alle verfügbaren Sportarten
 und weist auf den zurückgesetzten Filter hin. Für Laufen, Gehen und Wandern zeigt
 die Seite die Pace in min/km (Gesamtdauer durch Gesamtstrecke, kleiner ist
 schneller) und zusätzlich den Gesamtschnitt in km/h. Für Radfahren und
 weitere Sportarten gilt km/h (Gesamtstrecke durch Gesamtstunden).
-Nur Einheiten mit positiver Strecke und Dauer zählen zum Tempo. Die Linie
+Nur Einheiten mit positiver Strecke und Dauer zählen zum Tempo. Für Läufe gelten zusätzlich die Grenzen oben. Die Linie
 nutzt die aktuelle und bis zu drei vorherige Kalenderperioden im Zeitraum,
 die Punkte jeweils eine. Die Änderung vergleicht die zweite mit der ersten
 Hälfte der gewählten Kalendertage. Bei ungerader Zahl zählt der mittlere Tag
@@ -133,7 +166,7 @@ Diagramme sind SVG, mit lokalem JavaScript für die Bedienung und ohne CDN.
 
 ### Trainingsziele
 
-Unter `/ziele/` gelten aktuelle Berliner Kalenderperioden unabhängig vom
+Unter `/ziele/` gelten für die folgenden wiederkehrenden Ziele aktuelle Berliner Kalenderperioden unabhängig vom
 Trainingsfilter. Wähle eine Sportart und gib dein Ziel ein. Erneutes Speichern
 derselben Kombination aktualisiert es. Die Ziele wiederholen sich, bis du
 sie entfernst. Auch Einheiten vor dem Speichern in derselben Periode zählen.

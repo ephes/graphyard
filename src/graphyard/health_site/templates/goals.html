@@ -3,10 +3,20 @@
 {% block content %}
 <div class="training">
   <div class="heading row"><h1>Trainingsziele</h1><a href="/training/">Zum Verlauf →</a></div>
+  <section id="laufpace">
+    <h2>Durchschnittspace beim Laufen</h2>
+    <p>Die Ziellinie gilt für alle Laufstrecken im gewählten Zeitraum. Genau auf der Linie ist das Ziel noch offen. {% if not running_goal %}Der Wert ist ein Vorschlag.{% endif %}</p>
+    <form class="dates" method="post" action="#laufpace">
+      {% csrf_token %}
+      <label>{{ running_form.running_pace.label }}{{ running_form.running_pace }}{{ running_form.running_pace.errors }}</label>
+      <button>Speichern</button>
+      {% if running_goal %}<button class="plain" name="delete" value="{{ running_goal.pk }}" formnovalidate>Auf Vorschlag zurücksetzen</button>{% endif %}
+    </form>
+  </section>
   {% if cards %}
   <section>
     <h2>Aktueller Stand</h2>
-    <p>Bei den Kilometern zählen nur erfasste Strecken. Die Ziele beginnen jede Woche, jeden Monat oder jedes Jahr neu. Bei Kilometern und Einheiten zählt der Anteil der verstrichenen Zeit. Beim Tempo zählt die schnellste ganze Einheit im Monat.</p>
+    <p>Bei den Kilometern zählen nur erfasste Strecken. Die Ziele beginnen jede Woche, jeden Monat oder jedes Jahr neu. Bei Kilometern und Einheiten zählt der Anteil der verstrichenen Zeit. Beim Tempo je Distanzklasse zählt die schnellste ganze Einheit im Monat.</p>
     {% for pk,sport,label,info in cards %}
     <div class="goal">
       <div class="row"><h3>{{ sport }} · {{ label }}</h3><strong>{{ info.status }}</strong></div>

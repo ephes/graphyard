@@ -45,10 +45,16 @@ def chart(
     *,
     bars: bool = False,
     interval: str = "",
+    samples: list[Mark] | None = None,
+    target: float | None = None,
 ) -> dict:
     if not marks:
         return {}
     values = [m.value for m in marks] + [m.trend for m in marks if m.trend is not None]
+    if samples:
+        values.extend(m.value for m in samples)
+    if target is not None:
+        values.append(target)
     low = 0.0 if bars else min(values)
     high = max(values)
     raw_step = max((high - low) / 4, 1 if unit in {"Anzahl", "min/km"} else 0.1)
@@ -69,7 +75,8 @@ def chart(
         top += 1
 
     def y(value: float) -> float:
-        return 100 * (top - value / step) / (top - bottom)
+        position = 100 * (top - value / step) / (top - bottom)
+        return 100 - position if target is not None else position
 
     ticks = []
     for i in range(bottom, top + 1):
@@ -104,8 +111,12 @@ def chart(
 
     dots = []
     lines: list[list[str]] = []
+    averages: list[list[str]] = []
     width = 100 / len(marks)
-    for index, mark in enumerate(marks):
+    points = marks
+    if samples:
+        points = sorted(marks + samples, key=lambda mark: mark.day)
+    for index, mark in enumerate(points):
         x = (
             (index + 0.5) * width
             if bars
@@ -119,6 +130,7 @@ def chart(
                 "x": f"{x:.3f}",
                 "y": f"{height:.3f}",
                 "label": mark.label,
+                "average": target is not None and mark.trend is not None,
                 "left": f"{x - 0.37 * width:.3f}",
                 "height": f"{100 - height:.3f}",
             }
@@ -129,6 +141,9 @@ def chart(
                 continue
             if mark.gap or not lines:
                 lines.append([])
+                averages.append([])
+            if target is not None:
+                averages[-1].append(f"{x:.3f},{height:.3f}")
             lines[-1].append(f"{x:.3f},{y(mark.trend):.3f}")
     return {
         "ticks": ticks,
@@ -136,6 +151,8 @@ def chart(
         "unit": unit,
         "dots": dots,
         "paths": [" ".join(line) for line in lines if len(line) > 1],
+        "averages": [" ".join(line) for line in averages if len(line) > 1],
+        "target_y": f"{y(target):.3f}" if target is not None else None,
         "bars": bars,
         "width": f"{0.74 * width:.3f}",
     }

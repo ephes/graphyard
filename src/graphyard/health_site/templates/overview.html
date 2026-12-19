@@ -12,7 +12,7 @@
   {% empty %}
   <section><h2>Körper</h2><p>Keine Messungen im Zeitraum.</p><a href="/gewicht/?range=all">Alle Messungen</a></section>
   {% endfor %}
-  <section class="training">
+  <section class="training volume">
     <div class="row"><h2>Training</h2><a href="/training/?{{ range_query }}">Auswerten →</a></div>
     {% if training.count %}
     <div class="big">{{ training.count }} <small>{% if training.count == 1 %}Einheit{% else %}Einheiten{% endif %}</small></div>
@@ -20,6 +20,18 @@
     {% include "chart.html" with plot=training.volume.0 title="Einheiten" %}
     <p>Einheiten pro {% if training.monthly %}Monat{% else %}Woche{% endif %}</p>
     {% else %}<p>Keine Einheiten im Zeitraum.</p><a href="/training/?range=all">Alle Trainings</a>{% endif %}
+  </section>
+  <section class="training">
+    {% with run=training.running %}
+    <div class="row"><h2>Laufen · Pace</h2><a href="/training/?{{ range_query }}#laufpace">Verlauf →</a></div>
+    {% if run.count %}
+    <div class="big">{{ run.average }} <small>min/km</small></div>
+    <p>Gesamtzeit geteilt durch Gesamtstrecke · {{ run.count }} {% if run.count == 1 %}Lauf{% else %}Läufe{% endif %}</p>
+    <p><b>{% if run.reached %}Ziel erreicht{% else %}Ziel offen{% endif %}</b> · unter {{ run.target }} min/km{% if run.suggested %} (Vorschlag){% endif %}</p>
+    <p>{{ run.faster }} von {{ run.count }} schneller als die Zielpace ({{ run.share }} %)</p>
+    {% else %}<p>Keine auswertbaren Läufe im Zeitraum.</p>{% endif %}
+    <a href="/training/?range=5y#laufpace">Letzte fünf Jahre →</a>
+    {% endwith %}
   </section>
 </div>
 {% if training.count %}
