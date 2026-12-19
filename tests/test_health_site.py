@@ -899,3 +899,15 @@ def test_accept_suggestion_and_pace_goal(goal_table, signed_in, site):
     page = signed_in.get("/ziele/")
     assert b"5:30 min/km" in page.content
     assert [idea[2] for idea in page.context["ideas"]] == ["sessions"]
+
+
+def test_pace_ticks_use_minutes_and_seconds():
+    first = date(2024, 3, 1)
+    last = date(2024, 3, 31)
+    plot = dashboard.chart(
+        [dashboard.Mark(first, 245, ""), dashboard.Mark(last, 410, "")],
+        first,
+        last,
+        "min/km",
+    )
+    assert [label for _, label in plot["ticks"]] == ["4:00", "5:00", "6:00", "7:00"]

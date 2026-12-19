@@ -149,13 +149,16 @@ sie entfernst. Auch Einheiten vor dem Speichern in derselben Periode zählen.
   offen, ohne zeitanteiliges Soll.
 - Ein Vorschlag braucht vier aktive Wochen unter den letzten acht vollen
   Wochen, davon eine unter den letzten zwei. Wir teilen die Anzahl der
-  Einheiten durch acht und runden ab (mindestens eine). Sind alle Strecken
+  Einheiten durch acht und runden ab. Erst ab acht Einheiten gibt es dafür
+  einen Vorschlag. Sind alle Strecken
   bekannt, erhöhen wir den Wochenschnitt um 5 % und runden auf volle
   Zehntelkilometer ab. Erst „Übernehmen“ speichert den Vorschlag.
 
 Vor dem Neustart die oben beschriebene Migration ausschließlich mit den
-Health-Einstellungen ausführen. Der Deploy von `graphyard_health` erledigt
-das automatisch. Die Tabelle `health_site_traininggoal` liegt mit den
+Health-Einstellungen ausführen. In ops-control ruft `just deploy-one
+graphyard_health macmini` beim Codewechsel den Schritt „Migrate and
+reconcile the health account“ auf. Er führt `migrate` mit den Health-Einstellungen
+aus und prüft auf ausstehende Migrationen. Die Tabelle `health_site_traininggoal` liegt mit den
 Anmeldekonten in der privaten SQLite-Datei und gehört zu deren Sicherung.
 Sie enthält je Benutzer, Sportart und Zielart genau einen Zielwert (Pace
 in Sekunden je km). Änderungen erfordern eine Anmeldung und einen gültigen

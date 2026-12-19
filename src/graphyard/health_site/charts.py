@@ -54,6 +54,11 @@ def chart(
     raw_step = max((high - low) / 4, 1 if unit in {"Anzahl", "min/km"} else 0.1)
     scale = 10 ** math.floor(math.log10(raw_step))
     step = next(n * scale for n in (1, 2, 5, 10) if n * scale >= raw_step)
+    if unit == "min/km":
+        step = next(
+            (seconds for seconds in (1, 2, 5, 10, 15, 30) if seconds >= raw_step),
+            60 * math.ceil(raw_step / 60),
+        )
     if unit == "Anzahl":
         step = math.ceil(step)
     bottom = math.floor(low / step)
