@@ -16,7 +16,7 @@
 {% endif %}
 {% if training.count %}
 <section>
-  <h2>Umfang pro {% if training.monthly %}Monat{% else %}Woche{% endif %}</h2>
+  <div class="row"><h2>Umfang pro {% if training.monthly %}Monat{% else %}Woche{% endif %}</h2><a href="/ziele/">Trainingsziele →</a></div>
   <div class="plots">
     {% for plot in training.volume %}
     <div>
@@ -27,29 +27,66 @@
     </div>
     {% endfor %}
   </div>
+  {% if training.weekly %}
+  {% if training.monthly %}
+  <h3>Wochen im Vergleich</h3>
+  <div class="plots">{% for plot in training.weekly %}<div>
+    <h3>{% if plot.unit == "h" %}Dauer in Stunden{% else %}Strecke in km{% endif %}</h3>
+    {% include "chart.html" with title="Woche und vier Vorwochen" %}
+  </div>{% endfor %}</div>
+  {% endif %}
+  <div class="legend"><span class="line">Ø der vier vorigen Wochen bei Dauer und Strecke</span></div>
+  <p>Randwochen enthalten nur ausgewählte Tage. Die Linie berücksichtigt volle Vorwochen, auch ohne Training. Es zählen nur erfasste Kilometer.</p>
+  {% endif %}
   <p>{% if training.km %}Strecke bei {{ training.covered }} von {{ training.count }} Einheiten erfasst.{% else %}Keine Strecke erfasst. Für die Geschwindigkeit brauchen wir Distanz und Dauer.{% endif %}</p>
   {% if training.km and not training.single %}<p>Wähle oben eine Sportart, um die Geschwindigkeit zu vergleichen.</p>{% endif %}
 </section>
 {% if training.speed_plot %}
 <section>
-  <h2>{{ training.name }} · Geschwindigkeit</h2>
+  <h2>{{ training.name }} · {% if training.per_km %}Pace{% else %}Geschwindigkeit{% endif %}</h2>
   <div class="stats">
-    <div class="stat">Durchschnitt<strong>{{ training.speed }} <small>km/h</small></strong></div>
-    <div class="stat">Erste Hälfte<strong>{{ training.before|default:"–" }} <small>km/h</small></strong></div>
-    <div class="stat">Ab {{ training.cut|date:"d.m.Y" }}<strong>{{ training.after|default:"–" }} <small>km/h</small></strong></div>
-    <div class="stat">Änderung<strong>{{ training.delta|default:"–" }} <small>km/h</small></strong></div>
+    <div class="stat">Durchschnitt<strong>{{ training.speed }} <small>{{ training.unit }}</small></strong></div>
+    <div class="stat">Erste Hälfte<strong>{{ training.before|default:"–" }} <small>{{ training.unit }}</small></strong></div>
+    <div class="stat">Ab {{ training.cut|date:"d.m.Y" }}<strong>{{ training.after|default:"–" }} <small>{{ training.unit }}</small></strong></div>
+    <div class="stat">Änderung<strong>{{ training.delta|default:"–" }} <small>{{ training.unit }}</small></strong></div>
   </div>
   <div class="legend"><span class="line">Trend über 4 {% if training.monthly %}Monate{% else %}Wochen{% endif %}</span><span>Ø pro {% if training.monthly %}Monat{% else %}Woche{% endif %}</span></div>
-  {% include "chart.html" with plot=training.speed_plot title="Geschwindigkeit" %}
+  {% include "chart.html" with plot=training.speed_plot title="Tempo" %}
   {% if training.best %}<p><b>Schnellste Einheit ab 10 Minuten</b> · {{ training.best }}</p>{% endif %}
-  <p>Gesamtstrecke geteilt durch Gesamtzeit, nur für Einheiten mit beidem. Der Vergleich der beiden Zeithälften berücksichtigt keine Höhenunterschiede oder Trainingsziele.</p>
+  {% for threshold,effort in training.efforts %}<p><b>Ab {{ threshold }} km</b> · {{ effort }}</p>{% endfor %}
+  {% if training.efforts %}<p>Bestwerte nach Durchschnittstempo ganzer Einheiten, ohne Zwischenzeiten. Angegeben sind tatsächliche Strecke und Gesamtdauer.</p>{% endif %}
+  <p>{% if training.per_km %}Gesamtzeit je Kilometer (entspricht {{ training.kmh }} km/h). Kleinere Werte sind schneller.{% else %}Gesamtstrecke je Stunde.{% endif %} Nur Einheiten mit Strecke und Dauer zählen. Der Vergleich der beiden Zeithälften berücksichtigt keine Höhenunterschiede oder Trainingsziele.</p>
+</section>
+<section>
+  <h2>Ähnliche Strecken je Quartal</h2>
+  <p>Je Klasse siehst du die mittlere Dauer pro Einheit und das Tempo aus Gesamtzeit und Gesamtstrecke. Leere Quartale bleiben frei. Am Rand zählt nur der gewählte Zeitraum.</p>
+  {% for label,duration,tempo in training.bands %}
+  <h3 class="band">{{ label }}</h3>
+  <div class="plots">
+    <div><small>Ø Dauer · min</small>{% include "chart.html" with plot=duration title=label %}</div>
+    <div><small>Ø Tempo · {{ training.unit }}</small>{% include "chart.html" with plot=tempo title=label %}</div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% if training.longest %}
+<section>
+  <details>
+    <summary>Längste Einheiten je Monat</summary>
+    <div class="scroll"><table>
+      <thead><tr><th>Monat</th><th>Weiteste Strecke</th><th>Längste Dauer</th></tr></thead>
+      <tbody>{% for month,km,duration in training.longest %}
+      <tr><td>{{ month|date:"m/Y" }}</td><td>{{ km }}</td><td>{{ duration }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </details>
 </section>
 {% endif %}
 <section id="details">
   <h2>Einheiten</h2>
   <div class="scroll">
     <table>
-      <thead><tr><th>Start</th><th class="type">Sportart</th><th>Dauer</th>{% if training.km %}<th>km</th><th>km/h</th>{% endif %}</tr></thead>
+      <thead><tr><th>Start</th><th class="type">Sportart</th><th>Dauer</th>{% if training.km %}<th>km</th><th>{{ training.unit }}</th>{% endif %}</tr></thead>
       <tbody>{% for start,name,duration,km,speed in details %}
         <tr><td>{{ start|date:"d.m.Y · H:i" }}</td><td class="type">{{ name }}</td><td>{{ duration }}</td>{% if training.km %}<td>{{ km }}</td><td>{{ speed }}</td>{% endif %}</tr>
       {% endfor %}</tbody>

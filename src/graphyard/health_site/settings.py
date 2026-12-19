@@ -17,6 +17,7 @@ DATABASES = {
 
 ROOT_URLCONF = "graphyard.health_site.urls"
 INSTALLED_APPS = [
+    "graphyard.health_site",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",

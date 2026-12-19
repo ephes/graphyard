@@ -85,7 +85,21 @@ def pages() -> dict[str, str]:
             if start <= data.local(row["_time"]).date() <= end
         ),
     ):
+        assert (
+            client.post(
+                "/ziele/",
+                {
+                    "sport": dashboard.sport_key("Running"),
+                    "kind": "month",
+                    "target": "60",
+                },
+                secure=True,
+            ).status_code
+            == 302
+        )
         for key, path in {
+            "goals": "/ziele/",
+            "cycling": "/training/?range=5y&sport=" + dashboard.sport_key("Cycling"),
             "overview": "/",
             "weight": "/gewicht/",
             "history": "/gewicht/?range=all",
@@ -94,7 +108,11 @@ def pages() -> dict[str, str]:
             "strength": "/training/?sport=" + dashboard.sport_key("Strength Training"),
         }.items():
             response = client.get(path, secure=True)
-            assert response.status_code == 200 and b'class="plot"' in response.content
+            assert response.status_code == 200
+            if key == "goals":
+                assert b"<progress" in response.content
+            else:
+                assert b'class="plot"' in response.content
             if key in {"overview", "weight", "history"}:
                 assert (
                     b"Fettmasse" in response.content
@@ -120,6 +138,8 @@ def screenshots(output: Path, html: dict[str, str]) -> None:
                     "document.documentElement.scrollWidth <= innerWidth"
                 ), key
                 page.screenshot(path=output / f"{key}-{width}.png", full_page=True)
+                if key == "goals":
+                    continue
                 plot = page.locator(".plot").first
                 if width == 390:
                     plot.tap()

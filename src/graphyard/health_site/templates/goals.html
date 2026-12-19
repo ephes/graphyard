@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Trainingsziele · Gesundheit{% endblock %}
+{% block content %}
+<div class="training">
+  <div class="heading row"><h1>Trainingsziele</h1><a href="/training/">Zum Verlauf →</a></div>
+  {% if cards %}
+  <section>
+    <h2>Aktueller Stand</h2>
+    <p>Bei den Kilometern zählen nur erfasste Strecken. Die Ziele beginnen jede Woche, jeden Monat oder jedes Jahr neu. Bei Kilometern und Einheiten zählt der Anteil der verstrichenen Zeit. Beim Tempo zählt die schnellste ganze Einheit im Monat.</p>
+    {% for pk,sport,label,info in cards %}
+    <div class="goal">
+      <div class="row"><h3>{{ sport }} · {{ label }}</h3><strong>{{ info.status }}</strong></div>
+      <p>{{ info.actual }} von {{ info.goal }} · {{ info.percent }} %</p>
+      <progress aria-label="{{ sport }} · {{ label }}" max="100" value="{{ info.percent }}"></progress>
+      <div class="row">
+        <small>{{ info.start|date:"d.m.y" }} – {{ info.end|date:"d.m.y" }} · {{ info.elapsed }} % vergangen</small>
+        <form method="post">{% csrf_token %}<button class="plain" name="delete" value="{{ pk }}" aria-label="{{ sport }} · {{ label }} entfernen">Entfernen</button></form>
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+  <section id="ziel">
+    <h2>Ziel festlegen</h2>
+    <p>Wählst du Sportart und Ziel erneut, ersetzt du den bisherigen Wert. Gib die Pace als Minuten:Sekunden ein (z. B. 5:30), Kilometer und km/h als Zahl (z. B. 12,5).</p>
+    <form class="dates" method="post" action="#ziel">
+      {% csrf_token %}
+      {% for field in form %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}
+      <button>Speichern</button>
+    </form>
+  </section>
+  <section>
+    <h2>Vorschläge aus acht Wochen</h2>
+    <p>Der Schnitt der letzten acht vollen Wochen enthält auch Pausen. Wir runden Einheiten ab und schlagen bei vollständigen Strecken bis zu 5 % mehr Kilometer vor. Du entscheidest, was zu dir passt.</p>
+    {% for key,sport,kind,label,value in ideas %}
+    <form class="goal row" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="sport" value="{{ key }}">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="target" value="{{ value }}">
+      <span>{{ sport }} · <b>{{ value }}</b> {{ label }}</span>
+      <button>Übernehmen</button>
+    </form>
+    {% empty %}<p>Keine neuen Vorschläge. Für eine Empfehlung brauchen wir mindestens vier aktive Wochen, eine davon in den letzten zwei abgeschlossenen Wochen.</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}

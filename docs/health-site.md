@@ -1,7 +1,7 @@
 # Persönliches Dashboard
 
 Der eigene WSGI-Prozess `graphyard.health_site.wsgi:application` stellt
-`/` (Übersicht), `/gewicht/`, `/training/`, `/login/` und `/logout/` bereit. Keine
+`/` (Übersicht), `/gewicht/`, `/training/`, `/ziele/`, `/login/` und `/logout/` bereit. Keine
 Einbindung in die Betriebs-URLs. Nur über den lokalen HTTPS-Proxy betreiben,
 der den Host prüft und X-Forwarded-Proto setzt. Beide sicheren Cookies sind
 an den Host gebunden. Kein Access-Log, keine Debug-Ausgabe aktivieren.
@@ -29,7 +29,7 @@ Anmeldeversuch ein HTTP 403. Die Seite bietet ein leeres Formular mit
 aktuellem CSRF-Token an. Die Eingaben werden verworfen. Wenn die Prüfung
 der Herkunft fehlschlägt, führt ein Link zur Anmeldung zurück. Die Seite
 zeigt keine empfangenen Header oder internen Fehlermeldungen an.
-Das Ziel `/training/` aus der Anmelde-URL bleibt beim erneuten Versuch erhalten.
+Das Ziel `/training/` oder `/ziele/` aus der Anmelde-URL bleibt beim erneuten Versuch erhalten.
 
 Zur Prüfung ausschließlich erfundene, falsche Zugangsdaten verwenden.
 Ein gültiger Formularversand führt dann zu HTTP 200 mit einem Formularfehler.
@@ -94,15 +94,32 @@ Grundlage des Sportfilters bleibt die Bezeichnung aus dem Export erhalten.
 
 Wähle für den Tempovergleich eine einzelne Sportart. Hat sie im neuen
 Zeitraum keine Einheiten, zeigt die Seite wieder alle verfügbaren Sportarten
-und weist auf den zurückgesetzten Filter hin. Der Durchschnitt
-in km/h ist die Summe der Distanzen geteilt durch die Summe der zugehörigen
-Stunden. Nur Einheiten mit positiver Strecke und Dauer zählen. Die Linie
-nutzt die aktuelle und bis zu drei vorherige Kalenderperioden, die Punkte
-jeweils eine. Die Änderung vergleicht die zweite mit der ersten Hälfte der
-gewählten Kalendertage. Bei ungerader Zahl zählt der mittlere Tag zur
-zweiten Hälfte. Ohne Daten in beiden Hälften bleibt die Änderung offen.
-Die schnellste Einheit ab zehn Minuten bezieht sich auf das ganze Training
-im gewählten Zeitraum. Strecke und Höhenprofil können unterschiedlich sein.
+und weist auf den zurückgesetzten Filter hin. Für Laufen, Gehen und Wandern zeigt
+die Seite die Pace in min/km (Gesamtdauer durch Gesamtstrecke, kleiner ist
+schneller) und zusätzlich den Gesamtschnitt in km/h. Für Radfahren und
+weitere Sportarten gilt km/h (Gesamtstrecke durch Gesamtstunden).
+Nur Einheiten mit positiver Strecke und Dauer zählen zum Tempo. Die Linie
+nutzt die aktuelle und bis zu drei vorherige Kalenderperioden im Zeitraum,
+die Punkte jeweils eine. Die Änderung vergleicht die zweite mit der ersten
+Hälfte der gewählten Kalendertage. Bei ungerader Zahl zählt der mittlere Tag
+zur zweiten Hälfte. Für die Änderung braucht jede Hälfte gültige Werte.
+
+Je Sportart zeigen zwei Diagramme pro Distanzklasse die mittlere Dauer einer
+Einheit in Minuten und das Tempo je Quartal. Grenzen sind 5, 10 und 15 km,
+für Rad und Handbike 10, 25 und 50 km. Auf der Grenze beginnt die nächste
+Klasse. Neben der schnellsten Einheit ab zehn Minuten steht für jede Grenze
+die schnellste **ganze Einheit** mindestens dieser Länge, unabhängig von
+ihrer Dauer. Maßgeblich ist das Durchschnittstempo. Aus den Summen lassen
+sich weder Zwischenzeiten noch Höhenprofil oder Belastungsintensität ableiten.
+HealthPush sendet keinen Durchschnittspuls.
+
+Bei einer Sportart vergleichen die Wochenbalken für Dauer und bekannte
+Kilometer mit dem Mittel der vier vollen Vorwochen (Linie). Dafür liest
+die Trainingsseite ab dem Montag vier Wochen vor der ersten sichtbaren
+Woche. Wochen ohne erfasste Einheiten gehen mit null ein. Der zusätzliche
+Vorlauf beeinflusst weder Sportfilter noch Zeitraumwerte. Bei langen
+Zeiträumen bleibt der Wochenvergleich unter den Monatsbalken sichtbar.
+„Längste Einheiten je Monat“ zeigt Strecke und Dauer separat mit Datum.
 
 HealthPush übermittelt vorhandene Strecken in Metern. [Health Auto Export v2](https://help.healthyapps.dev/en/health-auto-export/export-format/workouts/)
 kann `distance.qty` und `distance.units` (km, m, mi oder yd) im gespeicherten
@@ -114,10 +131,41 @@ bei den Körpermaßen zusätzlich sechs Tage Vorlauf. Die Seite verarbeitet das
 Original je Training einzeln und filtert die Sportart im Serverprozess. Die
 Diagramme sind SVG, mit lokalem JavaScript für die Bedienung und ohne CDN.
 
+### Trainingsziele
+
+Unter `/ziele/` gelten aktuelle Berliner Kalenderperioden unabhängig vom
+Trainingsfilter. Wähle eine Sportart und gib dein Ziel ein. Erneutes Speichern
+derselben Kombination aktualisiert es. Die Ziele wiederholen sich, bis du
+sie entfernst. Auch Einheiten vor dem Speichern in derselben Periode zählen.
+
+- Einheiten pro Woche (1 bis 100) und Kilometer pro Woche, Monat oder Jahr
+  vergleichen den erreichten Anteil mit der bereits verstrichenen Kalenderzeit.
+  Nicht erfasste Strecken fehlen in der Summe. Wochen beginnen montags.
+- Zieltempo pro Distanzklasse und Monat gilt für die schnellste ganze Einheit
+  der Klasse. Beispiel für Laufen: 5:30 bedeutet höchstens fünf Minuten und
+  30 Sekunden je Kilometer. Beim Rad gilt mindestens die gewählte km/h-Zahl.
+  Der Balken vergleicht tatsächliche mit angestrebter Geschwindigkeit.
+  Ein einzelner Versuch kann das Ziel erreichen, daher bleibt es bis dahin
+  offen, ohne zeitanteiliges Soll.
+- Ein Vorschlag braucht vier aktive Wochen unter den letzten acht vollen
+  Wochen, davon eine unter den letzten zwei. Wir teilen die Anzahl der
+  Einheiten durch acht und runden ab (mindestens eine). Sind alle Strecken
+  bekannt, erhöhen wir den Wochenschnitt um 5 % und runden auf volle
+  Zehntelkilometer ab. Erst „Übernehmen“ speichert den Vorschlag.
+
+Vor dem Neustart die oben beschriebene Migration ausschließlich mit den
+Health-Einstellungen ausführen. Der Deploy von `graphyard_health` erledigt
+das automatisch. Die Tabelle `health_site_traininggoal` liegt mit den
+Anmeldekonten in der privaten SQLite-Datei und gehört zu deren Sicherung.
+Sie enthält je Benutzer, Sportart und Zielart genau einen Zielwert (Pace
+in Sekunden je km). Änderungen erfordern eine Anmeldung und einen gültigen
+CSRF-Token. Die Seite liest die letzten acht vollen Wochen und die aktuelle
+Woche, für bestehende Jahresziele gegebenenfalls ab Jahresbeginn.
+
 ## Synthetische Vorschau
 
 `uv run pytest tests/test_health_site.py` prüft ausschließlich Testdaten.
-`uv run python scripts/health_preview.py /tmp/health-preview` erzeugt sechs
+`uv run python scripts/health_preview.py /tmp/health-preview` erzeugt acht
 HTML-Ansichten über den lokalen Django-Testclient mit In-Memory-Konto und
 zwölf Jahren erfundener Daten. Kein Server und kein Influx-Zugriff nötig.
 Für Aufnahmen auf einem Rechner mit installiertem Playwright-Chromium

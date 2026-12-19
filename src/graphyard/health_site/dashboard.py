@@ -9,8 +9,8 @@ from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
 
-from . import data
-from .charts import Mark, chart, clock, decimal, total_duration
+from . import data, training as analysis
+from .charts import Mark, chart, clock, decimal, pace, total_duration
 from .sports import sport_label
 
 PRESETS = {"30": "30 T", "90": "90 T", "1y": "1 J", "5y": "5 J", "all": "Alles"}
@@ -200,13 +200,6 @@ class Workout:
         return self.km * 3600 / self.seconds if self.km and self.seconds > 0 else None
 
 
-def speed(items: list[Workout]) -> float | None:
-    valid = [w for w in items if w.speed]
-    if not valid:
-        return None
-    return sum(w.km or 0 for w in valid) * 3600 / sum(w.seconds for w in valid)
-
-
 def sport_key(name: str) -> str:
     # Keep activity names out of URLs and access logs.
     return sha256(name.encode()).hexdigest()[:16]
@@ -216,8 +209,14 @@ def period_start(day: date, monthly: bool) -> date:
     return day.replace(day=1) if monthly else day - day.weekday() * DAY
 
 
-def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
-    names = {sport_key(w.name): w.name for w in rows}
+def workout_context(
+    rows: list[Workout], window: Period, sport: str, *, detail: bool = True
+) -> dict:
+    names = {
+        sport_key(w.name): w.name
+        for w in rows
+        if window.start <= w.start.date() <= window.end
+    }
     cleared = bool(sport and sport not in names)
     if cleared:
         sport = ""
@@ -248,6 +247,9 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
     bars: dict[str, list[Mark]] = defaultdict(list)
     speeds = []
     single = len({w.name for w in items}) == 1
+    per_km = single and analysis.uses_pace(items[0].name)
+    unit = "min/km" if per_km else "km/h"
+    fmt = pace if per_km else decimal
     for i, day in enumerate(periods):
         group = grouped[day]
         label = f"{day:%m/%Y}" if monthly else f"KW {day:%V/%G}"
@@ -259,18 +261,18 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
         )
         info = f"{decimal(distance)} km" if distance else "keine Strecke erfasst"
         bars["distance"].append(Mark(day, distance, f"{label} · {info}"))
-        current = speed(group)
+        current = analysis.rate(group, per_km)
         if single and current:
             recent = [w for d in periods[max(0, i - 3) : i + 1] for w in grouped[d]]
-            avg = speed(recent)
+            avg = analysis.rate(recent, per_km)
             assert avg is not None
             speeds.append(
                 Mark(
                     max(day, window.start),
                     current,
-                    f"{label} · {decimal(current)} km/h · Trend {decimal(avg)} km/h",
+                    f"{label} · {fmt(current)} {unit} · Trend {fmt(avg)} {unit}",
                     avg,
-                    i == 0 or speed(grouped[periods[i - 1]]) is None,
+                    i == 0 or analysis.rate(grouped[periods[i - 1]], per_km) is None,
                 )
             )
 
@@ -283,6 +285,8 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
             "covered": sum(w.km is not None for w in items),
             "monthly": monthly,
             "single": single,
+            "unit": unit,
+            "per_km": per_km,
             "name": sport_label(items[0].name) if single else "",
             "volume": [
                 chart(bars[key], window.start, window.end, unit, bars=True)
@@ -299,37 +303,46 @@ def workout_context(rows: list[Workout], window: Period, sport: str) -> dict:
                     sport_label(w.name),
                     clock(w.seconds),
                     decimal(w.km) if w.km else "–",
-                    decimal(w.speed) if w.speed else "–",
+                    (pace(w.seconds / w.km) if per_km and w.km else decimal(w.speed))
+                    if w.speed
+                    else "–",
                 )
                 for w in items
             ],
         }
     )
-    if speeds:
+    if single and detail:
+        history = [
+            w for w in rows if w.name == items[0].name and w.start.date() < window.start
+        ]
+        result.update(
+            analysis.volume_comparison(items, history, window.start, window.end)
+        )
+        if not monthly:
+            result["volume"][1:] = result["weekly"]
+    if speeds and detail:
         cut = window.start + (window.days // 2) * DAY
-        before = speed([w for w in items if w.start.date() < cut])
-        after = speed([w for w in items if w.start.date() >= cut])
+        before = analysis.rate([w for w in items if w.start.date() < cut], per_km)
+        after = analysis.rate([w for w in items if w.start.date() >= cut], per_km)
         result.update(
             {
-                "speed_plot": chart(speeds, window.start, window.end, "km/h"),
-                "speed": decimal(speed(items) or 0),
-                "before": decimal(before) if before else None,
-                "after": decimal(after) if after else None,
-                "delta": decimal(after - before, signed=True)
-                if before and after
-                else None,
+                "speed_plot": chart(speeds, window.start, window.end, unit),
+                "speed": fmt(analysis.rate(items, per_km) or 0),
+                "kmh": decimal(analysis.rate(items, False) or 0),
+                "before": fmt(before) if before else None,
+                "after": fmt(after) if after else None,
+                "delta": fmt(after - before, signed=True) if before and after else None,
                 "cut": cut,
             }
         )
+        result.update(analysis.comparisons(items, window.start, window.end))
         best = max(
             (w for w in items if w.speed and w.seconds >= 600),
             key=lambda w: w.speed or 0,
             default=None,
         )
         if best and best.speed and best.km:
-            result["best"] = (
-                f"{decimal(best.speed)} km/h · {decimal(best.km)} km · {best.start:%d.%m.%Y}"
-            )
+            result["best"] = analysis.effort(best, per_km)
     return result
 
 
@@ -345,9 +358,12 @@ def context(account: dict[str, str], params, page: str) -> dict:
             data.query(account, data.BODY, window.start - 6 * DAY, window.end)
         )
     if page != "weight":
+        start = window.start
+        if page == "workouts" and window.key != "all":
+            start = period_start(start, False) - 4 * analysis.WEEK
         workouts = [
             Workout.from_row(row)
-            for row in data.query(account, data.WORKOUTS, window.start, window.end)
+            for row in data.query(account, data.WORKOUTS, start, window.end)
         ]
     if window.key == "all":
         first = min(
@@ -358,7 +374,7 @@ def context(account: dict[str, str], params, page: str) -> dict:
         window = Period(first, today, "all")
     sport = params.get("sport", "") if page == "workouts" else ""
     body = body_context(measurements, window)
-    training = workout_context(workouts, window, sport)
+    training = workout_context(workouts, window, sport, detail=page == "workouts")
     query = window.params()
     if training["sport"]:
         query["sport"] = training["sport"]

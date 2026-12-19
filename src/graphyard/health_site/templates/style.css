@@ -56,7 +56,7 @@ figure { margin:1.5rem .3rem .6rem 3.2rem; position:relative }
 .plot svg { display:block; width:100%; height:100%; overflow:visible }
 .plot polyline { stroke:currentColor; stroke-width:2.4; fill:none; vector-effect:non-scaling-stroke; stroke-linejoin:round; stroke-linecap:round }
 .plot circle { fill:currentColor; opacity:.35 }
-.plot rect { fill:currentColor; opacity:.78 }
+.plot rect { fill:currentColor; opacity:.48 }
 .plot .active { opacity:1; stroke:var(--ink); stroke-width:2 }
 .axis { position:absolute; font-size:.74rem; pointer-events:none; white-space:nowrap }
 .y { right:calc(100% + .55rem); transform:translateY(-50%) }
@@ -91,4 +91,17 @@ td:first-child,th:first-child,.type { text-align:left }
   .xaxis:not(.periods) .x:nth-child(even):not(:last-child) { display:none }
   .plot { height:13rem }
   td,th { font-size:.84rem }
+}
+.band,.goal { margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border) }
+.goal strong { color:var(--accent) }
+progress { display:block; width:100%; accent-color:var(--accent); height:1rem }
+.dates label { max-width:100% }
+select { display:block; font:inherit; font-size:1rem; padding:.65rem; background:white;
+         border:1px solid var(--border); border-radius:.6rem; color:var(--ink); max-width:100% }
+.errorlist { margin:.35rem 0 0; padding:0; list-style:none; color:#aa2929 }
+.training summary { text-align:left; font-size:1rem; margin:0 }
+.plots .xaxis:not(.periods) .x:nth-child(even):not(:last-child) { display:none }
+@media(max-width:46rem) {
+  #ziel .dates label { flex-basis:100% }
+  #ziel select { width:100% }
 }

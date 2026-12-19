@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Compare training pace and speed by sport and distance band, whole-workout
+  bests, weekly volume against four prior weeks and monthly longest workouts.
+  Set private recurring goals at `/ziele/` and accept optional history-based
+  suggestions. Run the separate health database migrations before restart.
+  See [training goals](docs/health-site.md#trainingsziele).
+
 - Show available body measurements on the overview and under `/gewicht/`,
   including body fat percentage, lean mass, BMI, height and waist size.
   Calculate fat mass only from unambiguous simultaneous measurements.

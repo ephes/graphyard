@@ -2,14 +2,15 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView, LogoutView
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import render
 from django.urls import path, reverse
 from django.views.csrf import csrf_failure as default_csrf_failure
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_http_methods
 
 from . import dashboard as reports
+from . import goals
 
 
 @never_cache
@@ -29,9 +30,11 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
                 "Das Formular ist ungültig oder abgelaufen. Bitte melde dich erneut an."
             )
         form = AuthenticationForm()
-    # Only retain the site's other destination, never a submitted redirect.
-    training = reverse("workouts")
-    next_page = training if request.GET.get("next") == training else ""
+    # Only retain known destinations, never a submitted redirect.
+    destination = request.GET.get("next")
+    next_page = (
+        destination if destination in (reverse("workouts"), reverse("goals")) else ""
+    )
     return render(
         request,
         "login.html",
@@ -42,7 +45,7 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
 
 @never_cache
 @login_required
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 def dashboard(request: HttpRequest, *, page: str = "overview") -> HttpResponse:
     if request.user.is_staff or request.user.is_superuser:
         return HttpResponse("Kein Zugriff.", status=403)
@@ -50,6 +53,10 @@ def dashboard(request: HttpRequest, *, page: str = "overview") -> HttpResponse:
     if not account or not account.get("bucket") or not account.get("token"):
         return HttpResponse("Kein Zugriff.", status=403)
     try:
+        if page == "goals":
+            return goals.page(request, account)
+        if request.method == "POST":
+            return HttpResponseNotAllowed(["GET", "HEAD"])
         context = reports.context(account, request.GET, page)
         return render(
             request,
@@ -67,5 +74,6 @@ urlpatterns = [
     path("logout/", LogoutView.as_view(), name="logout"),
     path("", dashboard, name="overview"),
     path("gewicht/", dashboard, {"page": "weight"}, name="weight"),
+    path("ziele/", dashboard, {"page": "goals"}, name="goals"),
     path("training/", dashboard, {"page": "workouts"}, name="workouts"),
 ]
