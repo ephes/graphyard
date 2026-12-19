@@ -261,7 +261,15 @@ def tempo_plot(
                     f"{w.start:%d.%m.%Y · %H:%M} · {decimal(w.km)} km · {pace(value)} min/km",
                 )
             )
-    return chart(speeds, window.start, window.end, unit, samples=samples, target=target)
+    return chart(
+        speeds,
+        window.start,
+        window.end,
+        unit,
+        samples=samples,
+        target=target,
+        invert=per_km and bool(samples),
+    )
 
 
 def running_context(

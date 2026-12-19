@@ -937,6 +937,7 @@ def test_running_pace_weights_and_previous_berlin_period(signed_in, site):
     plot = run["plot"]
     assert len(plot["averages"]) == len(plot["paths"]) == 1
     assert len(plot["dots"]) == 5
+    assert float(plot["ticks"][0][0]) < float(plot["ticks"][-1][0])
     assert "KW 14/2024 · Ø 5:15 min/km · Trend 5:36" in next(
         dot["label"] for dot in plot["dots"] if "KW 14" in dot["label"]
     )
@@ -993,8 +994,13 @@ def test_running_axis_and_target_outside_observed_range():
         start,
         "min/km",
         target=405,
+        invert=True,
     )
     ticks = {label: float(y) for y, label in plot["ticks"]}
+    speed = dashboard.chart(
+        [dashboard.Mark(start, 10, "")], start, start, "km/h", target=12
+    )
+    assert float(speed["target_y"]) < float(speed["dots"][0]["y"])
     assert ticks["5:45"] < ticks["6:00"] < ticks["6:45"]
     assert float(plot["target_y"]) == ticks["6:45"] <= 100
     assert [float(d["y"]) for d in plot["dots"]] == [ticks["5:45"], ticks["6:00"]]

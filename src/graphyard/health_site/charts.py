@@ -47,6 +47,7 @@ def chart(
     interval: str = "",
     samples: list[Mark] | None = None,
     target: float | None = None,
+    invert: bool = False,
 ) -> dict:
     if not marks:
         return {}
@@ -76,7 +77,7 @@ def chart(
 
     def y(value: float) -> float:
         position = 100 * (top - value / step) / (top - bottom)
-        return 100 - position if target is not None else position
+        return 100 - position if invert else position
 
     ticks = []
     for i in range(bottom, top + 1):
@@ -130,7 +131,7 @@ def chart(
                 "x": f"{x:.3f}",
                 "y": f"{height:.3f}",
                 "label": mark.label,
-                "average": target is not None and mark.trend is not None,
+                "average": bool(samples) and mark.trend is not None,
                 "left": f"{x - 0.37 * width:.3f}",
                 "height": f"{100 - height:.3f}",
             }
@@ -142,7 +143,7 @@ def chart(
             if mark.gap or not lines:
                 lines.append([])
                 averages.append([])
-            if target is not None:
+            if samples:
                 averages[-1].append(f"{x:.3f},{height:.3f}")
             lines[-1].append(f"{x:.3f},{y(mark.trend):.3f}")
     return {
