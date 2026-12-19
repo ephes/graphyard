@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Training · Gesundheit{% endblock %}
+{% block content %}
+<h1>Training</h1>
+{% if workouts %}
+<h2>Pro Kalenderwoche</h2>
+<table>
+  <thead><tr><th>Woche</th><th>Typ</th><th>Anzahl</th></tr></thead>
+  <tbody>{% for key,count in weeks %}<tr><td>{{ key.0 }} · KW {{ key.1 }}</td><td>{{ key.2 }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody>
+</table>
+<h2>Einheiten</h2>
+<table>
+  <thead><tr><th>Start</th><th>Typ</th><th>Dauer (h:mm:ss)</th></tr></thead>
+  <tbody>{% for start,name,duration in workouts %}<tr><td>{{ start|date:"d.m.Y · H:i" }}</td><td>{{ name }}</td><td>{{ duration }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>Noch keine Trainings vorhanden.</p>{% endif %}
+{% endblock %}

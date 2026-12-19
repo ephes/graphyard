@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a separate, login-only health site with a weight chart and table, workouts and Berlin ISO week totals. See [deployment settings](docs/health-site.md).
+
 - Room Climate: every Temperatur panel showed "No data" with a red triangle
   (`panic: runtime error: index out of range` from InfluxDB). The setpoint
   window `aggregateWindow(fn: last)` keeps each chosen row's other columns, so

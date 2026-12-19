@@ -1,0 +1,158 @@
+"""Only synthetic exports and CSV responses, even with live credentials in the environment."""
+
+import json
+from unittest.mock import Mock
+
+import httpx
+import pytest
+
+from graphyard.health_auto_export import _decode_points
+from graphyard.health_site import data
+
+
+@pytest.fixture(autouse=True)
+def site(settings, monkeypatch):
+    for key, value in {
+        "SECRET_KEY": "test-key",
+        "DATABASE": ":memory:",
+        "ORG": "example",
+        "HOST": "testserver",
+        "ACCOUNTS": json.dumps({"alice": {"bucket": "private", "token": "fixture"}}),
+    }.items():
+        monkeypatch.setenv("HEALTH_" + key, value)
+    from graphyard.health_site import settings as isolated
+
+    for key in (
+        "ROOT_URLCONF",
+        "MIDDLEWARE",
+        "TEMPLATES",
+        "LOGIN_URL",
+        "LOGIN_REDIRECT_URL",
+        "LOGOUT_REDIRECT_URL",
+        "SESSION_COOKIE_NAME",
+        "SESSION_COOKIE_DOMAIN",
+        "SESSION_COOKIE_SECURE",
+        "HEALTH_ACCOUNTS",
+        "HEALTH_ORG",
+        "TIME_ZONE",
+    ):
+        setattr(settings, key, getattr(isolated, key))
+    assert isolated.DATABASES["default"]["NAME"] == ":memory:"
+    assert "graphyard" not in isolated.INSTALLED_APPS
+    transport = Mock(side_effect=AssertionError("unexpected query"))
+    monkeypatch.setattr(data.httpx, "post", transport)
+    return transport
+
+
+@pytest.fixture
+def signed_in(client, django_user_model):
+    client.force_login(django_user_model.objects.create_user(username="alice"))
+    return client
+
+
+@pytest.mark.django_db
+def test_login_is_separate(client, django_user_model):
+    django_user_model.objects.create_user(username="alice", password="fixture")
+    assert client.get("/login/").status_code == 200
+    assert client.get("/v1/health").status_code == 404
+    response = client.post("/login/", {"username": "alice", "password": "fixture"})
+    assert response.url == "/"
+    cookie = response.cookies["__Host-health"]
+    assert cookie["secure"] and cookie["httponly"] and not cookie["domain"]
+    assert client.post("/logout/").url == "/login/"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", ["/", "/training/"])
+def test_access_closed(client, django_user_model, site, path):
+    assert client.get(path).url == "/login/?next=" + path
+    client.force_login(django_user_model.objects.create_user(username="unknown"))
+    assert client.get(path, {"user": "alice"}).status_code == 403
+    site.assert_not_called()
+
+
+def response(csv):
+    return httpx.Response(
+        200, text=csv, request=httpx.Request("POST", "http://example.test")
+    )
+
+
+@pytest.mark.django_db
+def test_weight_merges_all_samples(signed_in, site):
+    site.side_effect = None
+    site.return_value = response(
+        ",result,table,_time,_value,sample_id\r\n"
+        ",,0,2024-01-01T10:00:00Z,55.25,a\r\n"
+        ",,0,2024-01-01T10:00:00Z,56,b\r\n"
+        ",,0,2024-01-02T10:00:00Z,56,c\r\n"
+    )
+    result = signed_in.get("/?bucket=other&person=bob&token=foreign")
+    assert result.status_code == 200 and "no-store" in result["Cache-Control"]
+    assert result.content.count(b"<circle") == 3 and b"<table" in result.content
+    options = site.call_args.kwargs
+    assert options["headers"]["Authorization"] == "Token fixture"
+    flux = options["json"]["query"]
+    for expected in (
+        'from(bucket: "private")',
+        'r._field == "qty"',
+        'r.units == "kg"',
+        'r.metric == "weight_body_mass"',
+        "group(columns: [])",
+    ):
+        assert expected in flux
+    assert "other" not in flux and "bob" not in flux
+    assert data.weight_context([{"_time": "2022-01-01T00:00:00Z", "_value": "1"}])[
+        "points"
+    ] == [("320.00", "100.00")]
+
+
+@pytest.mark.django_db
+def test_repeat_upload_and_berlin_iso_year(signed_in, site):
+    # Repeated points replace the same (series, timestamp) in Influx. Pivot
+    # returns one row per workout_id and start, even with two fields.
+    workouts = [
+        {"id": key, "name": name, "start": start, "end": start, "duration": 65}
+        for key, name, start in [
+            ("a", "Walk", "2024-12-29T22:59:59Z"),
+            ("b", "Walk", "2024-12-29T23:00:00Z"),
+            ("c", "Walk", "2024-12-29T23:00:00Z"),
+            ("d", "<Run>", "2024-12-29T23:00:00Z"),
+        ]
+    ]
+    payload = json.dumps({"data": {"workouts": workouts}}).encode()
+    points = {}
+    for _ in range(2):
+        for point, workout in zip(_decode_points(payload), workouts, strict=True):
+            line = point.to_line_protocol()
+            points[line.split(" ")[0], line.rsplit(" ", 1)[1]] = workout
+    assert len(points) == 4
+    site.side_effect = None
+    site.return_value = response(
+        ",result,table,_time,workout_id,name,duration\n"
+        + "".join(
+            f",,0,{w['start']},{w['id']},{w['name']},{w['duration']}\n"
+            for w in points.values()
+        )
+    )
+    result = signed_in.get("/training/")
+    assert result.status_code == 200
+    assert result.context["weeks"] == [
+        ((2025, 1, "Walk"), 2),
+        ((2025, 1, "<Run>"), 1),
+        ((2024, 52, "Walk"), 1),
+    ]
+    assert b"0:01:05" in result.content and b"&lt;Run&gt;" in result.content
+    flux = site.call_args.kwargs["json"]["query"]
+    assert 'pivot(rowKey: ["_time", "workout_id"]' in flux and "exists r.name" in flux
+    assert data.local("2026-07-05T22:00:00Z").weekday() == 0
+
+
+@pytest.mark.django_db
+def test_private_error_and_empty_results(signed_in, site, caplog):
+    site.side_effect = [response(""), response("_time,_value\nprivate-marker,1\n")]
+    assert signed_in.get("/").status_code == 200
+    result = signed_in.get("/")
+    assert result.status_code == 503
+    assert (
+        b"private-marker" not in result.content and "private-marker" not in caplog.text
+    )

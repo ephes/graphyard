@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<form class="login" method="post">
+  <h1>Gesundheit</h1>
+  {% csrf_token %}
+  {{ form.as_p }}
+  <input type="hidden" name="next" value="{{ next }}">
+  <button>Anmelden</button>
+</form>
+{% endblock %}

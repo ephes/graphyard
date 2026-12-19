@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Gewicht · Gesundheit{% endblock %}
+{% block content %}
+<h1>Gewicht</h1>
+{% if points %}
+<figure>
+  <figcaption class="axis"><span>Minimum {{ low }} kg</span><span>Maximum {{ high }} kg</span></figcaption>
+  <svg viewBox="0 0 640 200" role="img" aria-label="Gewichtsverlauf in Kilogramm, Messwerte in der Tabelle">
+    <polyline fill="none" stroke="#086551" stroke-width="2.5" points="{% for x,y in points %}{{ x }},{{ y }} {% endfor %}"/>
+    {% for x,y in points %}<circle cx="{{ x }}" cy="{{ y }}" r="3" fill="#086551"/>{% endfor %}
+  </svg>
+  <div class="axis"><span>{{ first|date:"d.m.Y" }}</span><span>{{ last|date:"d.m.Y" }}</span></div>
+</figure>
+<h2>Messungen</h2>
+<table>
+  <thead><tr><th>Zeitpunkt</th><th>Gewicht</th></tr></thead>
+  <tbody>{% for start,kg in samples %}<tr><td>{{ start|date:"d.m.Y · H:i" }}</td><td>{{ kg }} kg</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>Noch keine Messungen vorhanden.</p>{% endif %}
+{% endblock %}
