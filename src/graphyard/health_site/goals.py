@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_DOWN
 from math import fsum, isclose
 
+import httpx
 from django import forms
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -217,9 +218,10 @@ def page(request: HttpRequest, account: dict[str, str]) -> HttpResponse:
     if any(g.kind == "year" for g in saved):
         first = min(today.replace(month=1, day=1), first)
     workouts: dict[str, list[Workout]] = defaultdict(list)
-    for row in data.query(account, data.WORKOUTS, first, today):
-        w = Workout.from_row(row)
-        workouts[w.name].append(w)
+    with httpx.Client(trust_env=False) as client:
+        for row in data.query(client, account, data.WORKOUTS, first, today):
+            w = Workout.from_row(row)
+            workouts[w.name].append(w)
     names = sorted(
         {"Running", "Walking", "Hiking", "Cycling"}
         | {name for name in workouts if len(name) <= 255}

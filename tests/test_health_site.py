@@ -11,7 +11,8 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
-from django.test import Client
+from django.core.cache import cache
+from django.test import Client, override_settings
 
 from graphyard.health_auto_export import _decode_points
 from graphyard.health_site import dashboard, data, goals, training
@@ -53,7 +54,8 @@ def site(settings, monkeypatch):
     assert isolated.DATABASES["default"]["NAME"] == ":memory:"
     assert "graphyard" not in isolated.INSTALLED_APPS
     transport = Mock(side_effect=AssertionError("unexpected query"))
-    monkeypatch.setattr(data.httpx, "stream", transport)
+    cache.clear()
+    monkeypatch.setattr(data.httpx.Client, "stream", transport)
     return transport
 
 
@@ -181,6 +183,12 @@ def test_access_closed(client, django_user_model, site, path):
     client.force_login(django_user_model.objects.create_user(username="unknown"))
     assert client.get(path, {"user": "alice"}).status_code == 403
     site.assert_not_called()
+
+
+def in_range(kwargs, timestamp):
+    flux = kwargs["json"]["query"]
+    left, right = map(int, re.findall(r"range\(start: (\d+), stop: (\d+)", flux)[0])
+    return left <= data.local(timestamp).timestamp() < right
 
 
 def response(csv):
@@ -450,6 +458,8 @@ def test_month_and_dst_boundaries():
 
 
 def workout_csv(rows):
+    if not rows:
+        return response("")
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=rows[0])
     writer.writeheader()
@@ -544,13 +554,16 @@ def test_workout_query_streams_before_reading_next_record(site):
             200, content=chunks(), request=httpx.Request("POST", "http://example.test")
         )
     )
-    rows = data.query(
-        {"bucket": "synthetic", "token": "fake"},
-        data.WORKOUTS,
-        date(2024, 1, 1),
-        date(2024, 1, 1),
-    )
-    assert next(rows)["name"] == "Run"
+    with httpx.Client(trust_env=False) as client:
+        rows = data.query(
+            client,
+            {"bucket": "synthetic", "token": "fake"},
+            data.WORKOUTS,
+            date(2024, 1, 1),
+            date(2024, 1, 1),
+        )
+        assert next(rows)["name"] == "Run"
+        rows.close()
 
 
 def test_partial_edge_weeks_use_bar_centres_and_week_numbers():
@@ -566,13 +579,21 @@ def test_partial_edge_weeks_use_bar_centres_and_week_numbers():
 def test_shorter_range_clears_unavailable_sport_consistently(signed_in, site):
     key = dashboard.sport_key("Cycling")
     run = dict(workout(28, 3600, 12), _time=datetime.now(data.BERLIN).isoformat())
-    site.side_effect = [
-        workout_csv([run, workout(8, 3600, 30, name="Cycling")]),
-        workout_csv([run] * 31),
-    ]
+
+    def exports(*args, **kwargs):
+        return workout_csv(
+            [
+                row
+                for row in [run, workout(8, 3600, 30, name="Cycling")]
+                if in_range(kwargs, row["_time"])
+            ]
+        )
+
+    site.side_effect = exports
     first = signed_in.get("/training/", {"range": "all", "sport": key})
     assert first.context["training"]["name"] == "Radfahren"
     assert f"range=30&amp;sport={key}".encode() in first.content
+    site.side_effect = [workout_csv([run] * 31)]
     second = signed_in.get("/training/", {"range": "30", "sport": key})
     assert second.context["training"]["sport"] == ""
     assert second.context["training"]["count"] == 31
@@ -631,11 +652,20 @@ def test_body_cards_trends_and_links_use_only_visible_metrics(signed_in, site):
 
 @pytest.mark.django_db
 def test_body_without_weight_and_all_range(signed_in, site):
-    site.side_effect = [
-        response(
-            "_time,metric,_value\n2024-01-01T10:00:00Z,waist_circumference,75\n2024-01-02T10:00:00Z,height,175\n"
+    def exports(*args, **kwargs):
+        return response(
+            "_time,metric,_value\n"
+            + "".join(
+                row + "\n"
+                for row in (
+                    "2024-01-01T10:00:00Z,waist_circumference,75",
+                    "2024-01-02T10:00:00Z,height,175",
+                )
+                if in_range(kwargs, row.split(",")[0])
+            )
         )
-    ]
+
+    site.side_effect = exports
     result = signed_in.get("/gewicht/?range=all")
     assert result.status_code == 200 and result.context["window"].start == date(
         2024, 1, 1
@@ -1016,7 +1046,9 @@ def test_running_goal_and_overview_are_private(
     }
     row = dict(workout(1, 1800, 5), _time=datetime.now(data.BERLIN).isoformat())
     site.side_effect = lambda *a, **kw: (
-        response("") if "health_metric" in kw["json"]["query"] else workout_csv([row])
+        response("")
+        if "health_metric" in kw["json"]["query"]
+        else workout_csv([row] if in_range(kw, row["_time"]) else [])
     )
     page = signed_in.get("/training/")
     assert page.context["window"].key == "5y"
@@ -1048,3 +1080,90 @@ def test_running_goal_and_overview_are_private(
     signed_in.force_login(goal.owner)
     assert signed_in.post("/ziele/", {"delete": goal.pk}).status_code == 302
     assert b"6:00 min/km (Vorschlag)" in signed_in.get("/training/").content
+
+
+def test_block_history_matches_single_read_across_dst_and_boundaries(monkeypatch):
+    end = date(2024, 10, 27) + timedelta(days=95)
+    start = end - timedelta(days=810)
+    account = {"bucket": "test", "token": "fixture"}
+    dates = [start + timedelta(days=i) for i in range(811)]
+    stamps = [
+        datetime.combine(day, datetime.min.time(), data.BERLIN).isoformat()
+        for day in dates
+    ]
+    rows = [
+        {"_time": stamp, "metric": metric, "_value": value}
+        for stamp in stamps
+        for metric, value in [("weight_body_mass", "70"), ("body_fat_percentage", "20")]
+    ]
+    runs = [dict(workout(1, 1800, 5), _time=stamp) for stamp in reversed(stamps)]
+
+    def query(client, config, pipeline, left, right):
+        assert config == account
+        for row in rows if pipeline == data.BODY else runs:
+            if left <= data.local(row["_time"]).date() <= right:
+                yield row
+
+    monkeypatch.setattr(data, "query", query)
+    with httpx.Client(trust_env=False) as client:
+        args = client, "alice", account
+        actual = data.history(*args, data.BODY, start, end, dict)
+        assert actual == rows
+        window = dashboard.Period(start, end, "custom")
+        assert dashboard.body_context(actual, window) == dashboard.body_context(
+            rows, window
+        )
+        assert data.history(
+            *args, data.WORKOUTS, start, end, dashboard.Workout.from_row
+        ) == [dashboard.Workout.from_row(row) for row in runs]
+    spans = data.blocks(date(1969, 12, 26), end, data.BODY)
+    assert spans[0][1] == end and spans[-1][0] == date(1970, 1, 1)
+    assert all(a[0] == b[1] + timedelta(days=1) for a, b in zip(spans, spans[1:]))
+
+
+def test_history_cache_scope_expiry_and_uploads(monkeypatch):
+    from django.core.cache.backends import locmem
+
+    now = 1000
+    monkeypatch.setattr(locmem.time, "time", lambda: now)
+    end = date(2024, 12, 31)
+    start = end - timedelta(days=105)
+    current, old = 1, 2
+    account = {"bucket": "test", "token": "fixture"}
+
+    def query(client, config, pipeline, left, right):
+        yield workout(1, 1800, current if right == end else old)
+
+    transport = Mock(side_effect=query)
+    monkeypatch.setattr(data, "query", transport)
+    with httpx.Client(trust_env=False) as client:
+
+        def read(name="alice", config=account):
+            return [
+                w.km
+                for w in data.history(
+                    client,
+                    name,
+                    config,
+                    data.WORKOUTS,
+                    start,
+                    end,
+                    dashboard.Workout.from_row,
+                )
+            ]
+
+        assert read() == [1, 2]
+        old = 3
+        assert read() == [1, 2] and transport.call_count == 3
+        assert read("bob") == [1, 3]
+        assert read(config=dict(account, bucket="other")) == [1, 3]
+        assert read(config=dict(account, token="rotated")) == [1, 3]
+        with override_settings(HEALTH_ORG="other"):
+            assert read() == [1, 3]
+        now += 61
+        assert read() == [1, 3]
+        current, old = 4, 5
+        assert read() == [4, 5]
+        transport.side_effect = ValueError
+        with pytest.raises(ValueError):
+            read()

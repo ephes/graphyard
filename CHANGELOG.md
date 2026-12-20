@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Speed up long [health dashboard ranges](docs/health-site.md#ladezeit-und-aktualität)
+  with smaller parallel reads and per-account reuse of older samples and
+  workout summaries. The latest 96 days of the selection refresh on every
+  visit. Historical corrections may take up to a minute to appear.
+
 - Track [running pace](docs/health-site.md#laufpace) over five years by default.
   Compare individual runs, distance-weighted averages and a rolling trend with
   a private, editable target (suggested pace under 6:00 min/km). See progress

@@ -49,6 +49,37 @@ tippe es an oder gehe nach dem Fokussieren mit den Pfeiltasten durch die
 Werte. Escape schließt den Hinweis. Die Tabellen zeigen jeweils 30 Einträge,
 neueste zuerst.
 
+### Ladezeit und Aktualität
+
+Bei langen Zeiträumen liest der Server die Daten in Blöcken von Berliner
+Kalendertagen. Die letzten 96 Tage der Auswahl fragt er bei jedem Aufruf
+neu ab, einschließlich der Prüfung des Influx-Zugriffs. Für den älteren
+Teil laufen bis zu drei Abfragen gleichzeitig. Körperdaten kommen in
+96-Tage-Blöcken, Trainings in 365-Tage-Blöcken. Über 15 Jahre zurück sind
+die Blöcke drei Jahre lang, damit „Alles“ bis 1970 auch bei wenig älteren
+Daten mit wenigen weiteren Abfragen auskommt. Die Sortierung, Tagesmittel,
+Paarung zur Fettmasse und der Vorlauf für Vergleiche bleiben erhalten.
+
+Der Server verwendet ältere Blöcke bis zu 60 Sekunden lang erneut, getrennt
+nach Konto, Influx-Organisation, Bucket, Leseberechtigung, Abfrage und
+Datumsgrenzen. Der lokale Django-Speicher enthält für Trainings nur Start,
+Sportart, Dauer und Strecke. Wenn sich der jüngste Block einer Abfrage
+ändert, lädt der Server auch deren ältere Blöcke neu. Reine Nachimporte
+oder Korrekturen früherer Tage können bis zu einer Minute später erscheinen.
+Ziele und Zugriffsrechte werden bei jedem Aufruf geprüft. Den Cache im
+Prozess belassen. Keine Seiten oder Trainingsoriginale zwischenspeichern.
+
+Bei der Fehlersuche die Abfragezeit für fünf Jahre am Stück und in
+Blöcken vergleichen, dabei die Ausgabe direkt verwerfen. Ein langer Scan
+über viele Serien und Wochenshards kann deutlich teurer als die Summe der
+kurzen Abfragen sein. Für diese Änderung ist keine Datenmigration nötig.
+Für ein Update allein der Website in ops-control den freigegebenen
+Graphyard-Commit über `DEPLOY_REF` wählen. Erst den Plan mit
+`just pyinfra-check graphyard_health macmini` auf unerwartete Änderungen
+prüfen, dann `just deploy-one graphyard_health macmini` ausführen.
+Dienststatus, anonymen Redirect auf `/` und HTTP 200 für `/login/` prüfen.
+Bei Fehlern den vorigen Stand über denselben Ablauf wiederherstellen.
+
 ### Körper
 
 Unter `/gewicht/` und als Kacheln in der Übersicht erscheinen nur Reihen mit

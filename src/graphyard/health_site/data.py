@@ -4,12 +4,15 @@ import csv
 import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
+from hashlib import sha256
 from zoneinfo import ZoneInfo
 
 import httpx
 from django.conf import settings
+from django.core.cache import cache
 
 BERLIN = ZoneInfo("Europe/Berlin")
 
@@ -46,7 +49,7 @@ WORKOUTS = """
 
 
 def query(
-    account: dict[str, str], pipeline: str, start: date, end: date
+    client: httpx.Client, account: dict[str, str], pipeline: str, start: date, end: date
 ) -> Iterator[dict[str, str]]:
     """Only integer UTC seconds from validated calendar dates enter Flux."""
     first = max(0, int(datetime.combine(start, time.min, BERLIN).timestamp()))
@@ -54,7 +57,7 @@ def query(
     bucket = account["bucket"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", bucket):
         raise ValueError
-    with httpx.stream(
+    with client.stream(
         "POST",
         "http://127.0.0.1:8086/api/v2/query",
         params={"org": settings.HEALTH_ORG},
@@ -68,7 +71,6 @@ def query(
             "dialect": {"annotations": [], "header": True},
         },
         timeout=30,
-        trust_env=False,
     ) as response:
         response.raise_for_status()
         # Do not keep whole routes or pulse series in memory across workouts.
@@ -79,6 +81,65 @@ def query(
             if not row.get("_time"):
                 raise ValueError
             yield row
+
+
+def blocks(start: date, end: date, pipeline: str) -> list[tuple[date, date]]:
+    """Partition inclusive Berlin dates, newest first. Flux clamps to the epoch."""
+    result: list[tuple[date, date]] = []
+    first = max(start, date(1970, 1, 1))
+    last = end
+    while last >= first:
+        # Many series across many weekly shards make a single long scan costly.
+        # Avoid hundreds of requests for the sparse early decades of "Alles".
+        days = 96 if not result or pipeline == BODY else 365
+        if (end - last).days >= 15 * 365:
+            days = 3 * 365
+        left = max(first, last - timedelta(days=days - 1))
+        result.append((left, last))
+        last = left - timedelta(days=1)
+    return result
+
+
+def history[T](
+    client: httpx.Client,
+    username: str,
+    account: dict[str, str],
+    pipeline: str,
+    start: date,
+    end: date,
+    parse: Callable[[dict[str, str]], T],
+) -> list[T]:
+    def load(span: tuple[date, date]) -> list[T]:
+        return [parse(row) for row in query(client, account, pipeline, *span)]
+
+    newest, *older = blocks(start, end, pipeline)
+    recent = load(newest)
+    if not older:
+        return recent
+
+    # Always check access and refresh the newest 96 days. A change there
+    # invalidates older blocks too. History-only backfills rely on the TTL.
+    scope = json.dumps(
+        [
+            username,
+            settings.HEALTH_ORG,
+            account["bucket"],
+            account["token"],
+            pipeline,
+            repr(recent),
+        ]
+    )
+    prefix = sha256(scope.encode()).hexdigest()
+
+    def read(span: tuple[date, date]) -> list[T]:
+        key = f"health:{prefix}:{span[0]}:{span[1]}"
+        return cache.get_or_set(key, lambda: load(span), timeout=60)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        chunks = [recent, *pool.map(read, older)]
+    if pipeline == BODY:
+        chunks.reverse()  # Flux sorts body samples ascending, workouts descending.
+    return [item for chunk in chunks for item in chunk]
 
 
 def local(timestamp: str) -> datetime:

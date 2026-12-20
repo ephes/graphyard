@@ -49,7 +49,8 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
 def dashboard(request: HttpRequest, *, page: str = "overview") -> HttpResponse:
     if request.user.is_staff or request.user.is_superuser:
         return HttpResponse("Kein Zugriff.", status=403)
-    account = settings.HEALTH_ACCOUNTS.get(request.user.get_username())
+    username = request.user.get_username()
+    account = settings.HEALTH_ACCOUNTS.get(username)
     if not account or not account.get("bucket") or not account.get("token"):
         return HttpResponse("Kein Zugriff.", status=403)
     try:
@@ -58,7 +59,7 @@ def dashboard(request: HttpRequest, *, page: str = "overview") -> HttpResponse:
         if request.method == "POST":
             return HttpResponseNotAllowed(["GET", "HEAD"])
         goal = goals.running_target(request) if page != "weight" else None
-        context = reports.context(account, request.GET, page, goal)
+        context = reports.context(username, account, request.GET, page, goal)
         return render(
             request,
             f"{page}.html",

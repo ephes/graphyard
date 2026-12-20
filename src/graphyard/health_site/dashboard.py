@@ -8,6 +8,7 @@ from math import isclose
 from statistics import mean
 from urllib.parse import urlencode
 
+import httpx
 from django.core.paginator import Paginator
 
 from . import data, training as analysis
@@ -113,9 +114,13 @@ def measurement_context(
     selected = [(t, v) for t, v in samples if window.start <= t.date() <= window.end]
     if not selected:
         return {}
-    daily = {day: mean(values) for day, values in by_day.items()}
+    daily = {
+        day: values[0] if len(values) == 1 else mean(values)
+        for day, values in by_day.items()
+    }
+    offsets = [i * DAY for i in range(7)]
     trend = {
-        day: mean(daily[d] for i in range(7) if (d := day - i * DAY) in daily)
+        day: mean(daily[d] for offset in offsets if (d := day - offset) in daily)
         for day in sorted(daily)
         if window.start <= day <= window.end
     }
@@ -462,7 +467,7 @@ def workout_context(
 
 
 def context(
-    account: dict[str, str], params, page: str, goal: int | None = None
+    username: str, account: dict[str, str], params, page: str, goal: int | None = None
 ) -> dict:
     today = datetime.now(data.BERLIN).date()
     try:
@@ -471,22 +476,35 @@ def context(
         )
     except ValueError:
         return {"invalid": True, "page": page}
-    measurements, workouts = [], []
-    if page != "workouts":
-        measurements = list(
-            data.query(account, data.BODY, window.start - 6 * DAY, window.end)
-        )
-    if page != "weight":
-        start = window.start
-        if page == "workouts" and window.key != "all":
-            start = min(
-                period_start(start, False) - 4 * analysis.WEEK,
-                start - window.days * DAY,
+    measurements: list[dict[str, str]] = []
+    workouts: list[Workout] = []
+    with httpx.Client(trust_env=False) as client:
+        if page != "workouts":
+            measurements = data.history(
+                client,
+                username,
+                account,
+                data.BODY,
+                window.start - 6 * DAY,
+                window.end,
+                lambda row: {k: row[k] for k in ("metric", "_time", "_value")},
             )
-        workouts = [
-            Workout.from_row(row)
-            for row in data.query(account, data.WORKOUTS, start, window.end)
-        ]
+        if page != "weight":
+            start = window.start
+            if page == "workouts" and window.key != "all":
+                start = min(
+                    period_start(start, False) - 4 * analysis.WEEK,
+                    start - window.days * DAY,
+                )
+            workouts = data.history(
+                client,
+                username,
+                account,
+                data.WORKOUTS,
+                start,
+                window.end,
+                Workout.from_row,
+            )
     if window.key == "all":
         first = min(
             [today]

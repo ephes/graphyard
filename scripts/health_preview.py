@@ -79,7 +79,7 @@ def pages() -> dict[str, str]:
     with patch.object(
         data,
         "query",
-        side_effect=lambda account, pipeline, start, end: (
+        side_effect=lambda client, account, pipeline, start, end: (
             row
             for row in fixtures[pipeline]
             if start <= data.local(row["_time"]).date() <= end
