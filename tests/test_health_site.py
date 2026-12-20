@@ -1167,3 +1167,50 @@ def test_history_cache_scope_expiry_and_uploads(monkeypatch):
         transport.side_effect = ValueError
         with pytest.raises(ValueError):
             read()
+
+
+@pytest.mark.parametrize("pipeline,days", [(data.BODY, 96), (data.WORKOUTS, 365)])
+def test_96th_day_refreshes_and_97th_expires(monkeypatch, pipeline, days):
+    import time
+
+    now = 1000
+    monkeypatch.setattr(time, "time", lambda: now)
+    end = date(2024, 12, 31)
+    day96 = end - timedelta(days=95)
+    day97 = day96 - timedelta(days=1)
+    start = day96 - timedelta(days=days + 1)
+    assert data.blocks(start, end, pipeline) == [
+        (day96, end),
+        (start + timedelta(days=1), day97),
+        (start, start),
+    ]
+    samples = {day96: "recent", day97: "old"}
+
+    def query(client, config, flux, left, right):
+        for day, value in samples.items():
+            if left <= day <= right:
+                yield {"_value": value}
+
+    monkeypatch.setattr(data, "query", query)
+    with httpx.Client(trust_env=False) as client:
+
+        def read():
+            return set(
+                data.history(
+                    client,
+                    "alice",
+                    {"bucket": "test", "token": "fixture"},
+                    pipeline,
+                    start,
+                    end,
+                    lambda row: row["_value"],
+                )
+            )
+
+        assert read() == {"recent", "old"}
+        samples[day96] = "changed"
+        assert read() == {"changed", "old"}
+        samples[day97] = "backfill"
+        assert read() == {"changed", "old"}
+        now += 61
+        assert read() == {"changed", "backfill"}
