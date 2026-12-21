@@ -57,12 +57,14 @@ def pages() -> dict[str, str]:
                     }
                 )
         if day.weekday() in (1, 3, 5, 6) and rng.random() > 0.15:
-            name = {3: "Strength Training", 6: "Cycling"}.get(day.weekday(), "Running")
+            name = {3: "Traditional Strength Training", 6: "Cycling"}.get(
+                day.weekday(), "Running"
+            )
             duration = rng.randrange(1200, 4800)
             kmh = (22 if name == "Cycling" else 10) - age / 2200 + rng.gauss(0, 0.6)
             record = (
                 {}
-                if name == "Strength Training"
+                if name == "Traditional Strength Training"
                 else {"distance": {"qty": kmh * duration / 3600, "units": "km"}}
             )
             workouts.append(
@@ -105,7 +107,8 @@ def pages() -> dict[str, str]:
             "history": "/gewicht/?range=all",
             "training": "/training/",
             "running": "/training/?range=90&sport=" + dashboard.sport_key("Running"),
-            "strength": "/training/?sport=" + dashboard.sport_key("Strength Training"),
+            "strength": "/training/?sport="
+            + dashboard.sport_key("Traditional Strength Training"),
         }.items():
             response = client.get(path, secure=True)
             assert response.status_code == 200

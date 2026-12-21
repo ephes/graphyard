@@ -147,12 +147,18 @@ def progress(kind: str, target: float, items: list[Workout], now: datetime) -> d
             goal = number(target) + " km/h"
             ratio = (fastest or 0) / target
         status = "Offen"
+        elapsed_mark = None
     else:
         value = (
             float(len(rows)) if kind == "sessions" else fsum(w.km or 0 for w in rows)
         )
         ratio = value / target
         actual, goal = number(value), number(target)
+        if kind == "sessions":
+            goal += " Einheit" if target == 1 else " Einheiten"
+        else:
+            goal += " km"
+        elapsed_mark = int(elapsed * 100)
         status = (
             "Im Plan" if ratio >= elapsed or isclose(ratio, elapsed) else "Im Rückstand"
         )
@@ -164,6 +170,7 @@ def progress(kind: str, target: float, items: list[Workout], now: datetime) -> d
         "percent": min(100, int(round(100 * ratio, 9))),
         "status": "Erreicht" if ratio >= 1 else status,
         "elapsed": int(elapsed * 100),
+        "mark": elapsed_mark,
         "start": start,
         "end": stop - timedelta(days=1),
     }
@@ -229,7 +236,9 @@ def page(request: HttpRequest, account: dict[str, str]) -> HttpResponse:
         key=sport_label,
     )
     form = GoalForm(
-        names, request.POST if request.method == "POST" and not editing else None
+        names,
+        request.POST if request.method == "POST" and not editing else None,
+        initial={"sport": sport_key("Running")},
     )
     if form.is_valid():
         values = form.cleaned_data

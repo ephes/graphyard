@@ -1,5 +1,6 @@
 * { box-sizing:border-box }
-:root { --ink:#192f3e; --muted:#546875; --border:#dfe6e9; --accent:#087568; --tint:#e1f4ef }
+:root { --ink:#192f3e; --muted:#546875; --border:#dfe6e9; --accent:#087568; --tint:#e1f4ef;
+        --good:#087568; --warn:#a4480a }
 body { margin:0; background:#f4f7f8; color:var(--ink); font:1rem/1.5 system-ui,sans-serif;
        font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .wrap { max-width:69rem; padding:0 clamp(1rem,4vw,2.25rem); margin:auto }
@@ -9,9 +10,11 @@ header { background:white; border-bottom:1px solid var(--border) }
 .row { justify-content:space-between }
 header .row { padding-block:1rem }
 a,button,summary { font:inherit; font-weight:600; color:var(--accent); text-underline-offset:.25em; cursor:pointer }
-button,input { border:1px solid var(--border); border-radius:.6rem; padding:.55rem .8rem; font:inherit; max-width:100% }
+button,input,select { border:1px solid var(--border); border-radius:.6rem; padding:.55rem .8rem; font:inherit; max-width:100%; min-height:2.75rem }
+a:focus-visible,button:focus-visible,summary:focus-visible,.plot:focus-visible,.scroll:focus-visible { outline:2px solid var(--accent); outline-offset:3px; border-radius:.4rem }
 button,.ranges [aria-current] { background:var(--accent); color:white; border:none }
-.plain { background:none; padding:.45rem 0; color:var(--muted); font-size:.9rem }
+button.quiet { background:var(--tint); color:var(--accent) }
+.plain { background:none; padding:.45rem 0; min-height:0; color:var(--muted); font-size:.9rem }
 .brand { color:var(--ink); font-size:1.13rem; letter-spacing:-.03em; gap:.6rem; text-decoration:none }
 nav,.ranges,.sports { gap:.25rem; font-size:.9rem }
 nav a,.ranges a,.sports a { text-decoration:none; padding:.55rem .9rem; color:var(--muted); border-radius:.55rem }
@@ -19,7 +22,7 @@ nav a:hover,nav a[aria-current],.ranges a:hover,.sports a:hover,.sports a[aria-c
 .heading { margin:2rem 0 1.5rem }
 .heading span,small,p,.stat,.legend,.dates,th,.axis,figcaption { color:var(--muted); font-size:.89rem }
 h1,h2,h3,p,figure { margin:0 }
-h1,.big { font-size:clamp(1.9rem,4vw,2.45rem); letter-spacing:-.045em; line-height:1.25; font-weight:690 }
+h1,.big { font-size:clamp(1.9rem,4vw,2.45rem); letter-spacing:-.025em; line-height:1.25; font-weight:690 }
 h2 { font-size:1.23rem; letter-spacing:-.025em }
 h3 { font-size:1rem }
 .ranges { padding:.24rem; background:#e6edef; flex-wrap:nowrap }
@@ -41,36 +44,47 @@ main > section + section,.training > section + section,.cards + section { margin
 section .row a { font-size:.9rem }
 .stats { gap:1.25rem 2.5rem; margin:1.25rem 0; align-items:baseline }
 .stat strong { display:block; margin-top:.16rem; font-size:1.35rem; letter-spacing:-.03em; color:var(--ink) }
-.stat:first-child strong,.big { color:var(--accent) }
+.stat.main strong,.big { color:var(--accent) }
 .big { margin:.85rem 0 .25rem }
 .big small,.stat strong small { font-size:.95rem; letter-spacing:0; font-weight:500; color:inherit }
 section p { margin:.7rem 0 }
+section > :last-child,.note > :last-child { margin-bottom:0 }
+.good { color:var(--good) }
+.open,.goal .open { color:var(--muted) }
+.goal .behind { color:var(--warn) }
 .legend { gap:1.1rem; margin:.75rem 0 }
 .legend span::before { content:""; display:inline-block; width:.5rem; height:.5rem; background:var(--accent);
                        border-radius:1rem; margin-right:.4rem; opacity:.42; vertical-align:middle }
 .legend .line::before { width:1.25rem; height:3px; opacity:1 }
 figure { margin:1.5rem .3rem .6rem 3.2rem; position:relative }
+.tempo circle { opacity:1 }
+.dense circle:not(.average) { opacity:.14 }
+.dense circle.average { r:1.6px }
+section > p:first-child { margin-top:0 }
+.cards:not(.body) > section { display:flex; flex-direction:column }
+.cards:not(.body) figure { margin-top:auto; padding-top:1rem }
 .plot { position:relative; height:16rem; color:var(--accent); touch-action:pan-y }
-.cards > .volume { grid-area:1 / 2 }
+.cards > .wide,.cards:not(.body) > :last-child:nth-child(odd),.body > .wide ~ :last-child:nth-child(even) { grid-column:1 / -1 }
 .cards .plot,.plots .plot { height:10rem }
+.body .plot { height:13rem }
+.body .wide .plot { height:17rem }
+.body section:not(.wide) .stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem }
 .plot svg { display:block; width:100%; height:100%; overflow:visible }
 .plot polyline { stroke:currentColor; stroke-width:2.4; fill:none; vector-effect:non-scaling-stroke; stroke-linejoin:round; stroke-linecap:round }
 .plot circle { fill:currentColor; opacity:.35 }
+.plot circle.quiet { opacity:0 }
 .plot rect { fill:currentColor; opacity:.48 }
 .plot polyline.average { stroke:#147c76; stroke-width:1.6 }
 .plot circle.average,.legend .average::before { fill:#147c76; background:#147c76; opacity:1 }
 .plot .target { stroke:#b45309; stroke-width:2; stroke-dasharray:6 5 }
 .legend .target::before { background:none; border-top:2px dashed #b45309; height:0 }
-.plot .active { opacity:1; stroke:var(--ink); stroke-width:2 }
+.plot circle.active,.plot .active { opacity:1; stroke:var(--ink); stroke-width:2 }
 .axis { position:absolute; font-size:.74rem; pointer-events:none; white-space:nowrap }
 .y { right:calc(100% + .55rem); transform:translateY(-50%) }
-.xaxis { position:relative; height:2rem; margin-top:.6rem }
+.xaxis { position:relative; height:1.2rem; margin-top:.6rem }
 .x { transform:translateX(-50%) }
-.x:first-child:not(:only-child) { transform:none }
-.x:last-child:not(:only-child) { transform:translateX(-100%) }
-.cards .xaxis:not(.periods) .x:nth-child(even):not(:last-child) { display:none }
 .plot output { position:absolute; top:-.5rem; transform:translateY(-100%); left:0; z-index:1; color:white; background:#192f3e;
-               pointer-events:none; padding:.4rem .7rem; font-size:.83rem; border-radius:.55rem; box-shadow:0 3px 12px #192f3e22 }
+               pointer-events:none; padding:.4rem .7rem; font-size:.83rem; border-radius:.55rem; box-shadow:0 3px 12px #192f3e22; width:max-content; max-width:100% }
 .plot output:empty { display:none }
 .scroll { overflow:auto }
 table { width:100%; border-collapse:collapse; margin:.65rem 0; font-size:.94rem }
@@ -78,9 +92,10 @@ td,th { text-align:right; padding:.75rem .45rem; border-bottom:1px solid var(--b
 td:first-child,th:first-child,.type { text-align:left }
 .type { white-space:normal; min-width:6rem }
 .login { max-width:24rem; margin:10vh auto }
-.login input,.login button { width:100%; margin-top:.5rem }
+.login input,.login button { width:100%; margin-top:.35rem }
+.login p { margin-top:1rem }
+.login button { margin-top:1.4rem }
 @media(max-width:46rem) {
-  .cards > .volume { grid-area:auto }
   .cards,.plots { grid-template-columns:minmax(0,1fr) }
   header .row { gap:.5rem; padding-block:.7rem }
   nav { order:3; width:100% }
@@ -89,23 +104,43 @@ td:first-child,th:first-child,.type { text-align:left }
   .filters { width:100% }
   .ranges a { padding-inline:.3rem }
   .dates label { flex:1 1 8rem; min-width:0 }
-  .dates input { width:100%; padding-inline:.3rem }
+  .dates input { width:100%; padding-inline:.6rem }
+  .dates input[type=date] { padding-inline:.3rem }
   .stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem }
   .stat strong { font-size:1.14rem }
-  .xaxis:not(.periods) .x:nth-child(even):not(:last-child) { display:none }
-  .plot { height:13rem }
+  .plot,.body .wide .plot { height:13rem }
   td,th { font-size:.84rem }
 }
 .band,.goal { margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border) }
-.goal strong { color:var(--accent) }
-progress { display:block; width:100%; accent-color:var(--accent); height:1rem }
+.idea { display:flex; align-items:center; justify-content:space-between; gap:1rem }
+.idea button { flex-shrink:0; width:auto }
+.progress { position:relative; margin:.6rem 0 }
+progress { display:block; width:100%; height:.7rem; border:0; border-radius:1rem; overflow:hidden; appearance:none; background:var(--tint) }
+progress::-webkit-progress-bar { background:var(--tint) }
+progress::-webkit-progress-value { background:var(--accent); border-radius:1rem }
+progress::-moz-progress-bar { background:var(--accent); border-radius:1rem }
+.progress i { position:absolute; top:-.25rem; bottom:-.25rem; width:2px; background:var(--ink) }
 .dates label { max-width:100% }
-select { display:block; font:inherit; font-size:1rem; padding:.65rem; background:white;
-         border:1px solid var(--border); border-radius:.6rem; color:var(--ink); max-width:100% }
+select { display:block; font-size:1rem; background:white; color:var(--ink) }
 .errorlist { margin:.35rem 0 0; padding:0; list-style:none; color:#aa2929 }
-.training summary { text-align:left; font-size:1rem; margin:0 }
-.plots .xaxis:not(.periods) .x:nth-child(even):not(:last-child) { display:none }
+.note { margin-top:1rem }
+.note summary { text-align:left; margin:0 }
+section[id] { scroll-margin-top:1rem }
+th small { font-size:.8rem; font-weight:400 }
+.metrics { list-style:none; margin:.6rem 0 0; padding:0 }
+.metrics li + li { border-top:1px solid var(--border) }
+.metrics a { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(3rem,1fr) minmax(5.5rem,auto); gap:1rem; align-items:center;
+             padding:.7rem 0; color:var(--ink); text-decoration:none }
+.metrics a:hover strong { color:var(--accent) }
+.metrics span small { display:block; font-weight:400 }
+.metrics strong { text-align:right; font-size:1.2rem; letter-spacing:-.02em; white-space:nowrap }
+.metrics strong small { font-weight:500; letter-spacing:0 }
+.spark { width:100%; height:2.2rem; overflow:visible }
+.spark polyline { fill:none; stroke:var(--accent); stroke-width:2; vector-effect:non-scaling-stroke; stroke-linejoin:round; stroke-linecap:round }
 @media(max-width:46rem) {
   #ziel .dates label { flex-basis:100% }
   #ziel select { width:100% }
+  .metrics a { grid-template-columns:minmax(0,1fr) 3.5rem auto; gap:.8rem }
+  .metrics strong { min-width:5.4rem }
+  .scroll th,.scroll td { padding-left:.35rem; padding-right:.35rem }
 }

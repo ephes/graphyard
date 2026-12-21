@@ -38,16 +38,21 @@ Den neuen Versuch nur von der Anmeldeseite aus starten.
 
 ## Zeitraum und Bedienung
 
-Die Übersicht öffnet die letzten 90 Tage und verlinkt auf beide Detailseiten.
+Die Übersicht öffnet die letzten 90 Tage. Vier Kacheln zeigen Gewicht,
+Laufpace mit Ziellinie, Training samt Sportarten und die übrigen Körperwerte
+als kompakte Zeilen mit Verlaufslinie. Sie verlinken auf die Detailseiten.
 Die Trainingsseite startet ohne Zeitangabe mit fünf Jahren. Die Pace-Kachel
 zeigt den Schnitt im gewählten Zeitraum, den Zielstatus, den Anteil schnellerer
-Läufe und Links zum gleichen Zeitraum sowie zum Fünfjahresverlauf.
+Läufe, das Diagramm und einen Link zum gleichen Zeitraum. Den Verlauf über
+fünf Jahre öffnet „5 J“ oben auf Übersicht,
+Körper und Training.
 30 oder 90 Tage und ein oder fünf Jahre enden heute. „Alles“ beginnt beim
 ersten Eintrag der Ansicht. Unter „Zeitraum wählen“ sind Von und Bis inklusive.
 Maßgeblich ist der Kalendertag in Europe/Berlin. Zeige auf ein Diagramm,
 tippe es an oder gehe nach dem Fokussieren mit den Pfeiltasten durch die
-Werte. Escape schließt den Hinweis. Die Tabellen zeigen jeweils 30 Einträge,
-neueste zuerst.
+Werte. Escape schließt den Hinweis. Die Zeitachse beschriftet Wochen-, Monats-
+oder Jahresanfänge. Die Tabellen zeigen jeweils 30 Einträge, neueste zuerst.
+Rechenregeln stehen auf den Seiten unter „So rechnen wir“.
 
 ### Ladezeit und Aktualität
 
@@ -82,9 +87,11 @@ Bei Fehlern den vorigen Stand über denselben Ablauf wiederherstellen.
 
 ### Körper
 
-Unter `/gewicht/` und als Kacheln in der Übersicht erscheinen nur Reihen mit
-Werten im gewählten Zeitraum. Der Link „Verlauf“ springt zum passenden
-Diagramm. Die Tabelle enthält alle angezeigten Körpermaße, neueste zuerst.
+Unter `/gewicht/` und in der Übersicht erscheinen nur Reihen mit
+Werten im gewählten Zeitraum. Ein Klick auf einen Körperwert springt zum
+passenden Diagramm. Die Tabelle hat eine Zeile je Messzeitpunkt und eine
+Spalte je Körpermaß. Verschiedene Werte zum selben Zeitpunkt stehen in einer Zelle, gleiche einmal.
+Sekunden erscheinen nur, wenn sie zwei Zeilen unterscheiden.
 
 Die Seite liest [Einzelwerte](health-auto-export.md) aus `health_metric`
 (Feld `qty`) über die Sample-Serien hinweg.
@@ -112,16 +119,19 @@ berücksichtigt den jeweiligen Tag und die sechs vorherigen Kalendertage,
 auch vor dem gewählten Beginn. Tage ohne Messung tragen nichts bei.
 Mehr als sieben Tage Abstand unterbrechen die Linie. Über 400 bzw. 2800 Tage
 fasst die Grafik Tagesmittel und Trend in Abschnitte von sieben bzw. 30 Tagen
-zusammen, unterbrochen an Lücken. Die Kennzahlen verwenden die unverdichteten
-Werte. Die Wochenrate ist die Differenz der Trendwerte am letzten und ersten
-Messtag, geteilt durch deren Tagesabstand und mit sieben multipliziert.
+zusammen und zeigt nur noch die Trendlinie. Bei 30-Tage-Abschnitten setzt
+sie erst nach mehr als 30 Tagen ohne Messung neu an. Die Kennzahlen
+verwenden die unverdichteten Werte. Die Rate ist die Differenz der Trendwerte
+am letzten und ersten Messtag, geteilt durch deren Tagesabstand. Sie gilt
+pro Woche, über 180 Tagen Zeitraum pro Monat und über 800 Tagen pro Jahr.
 
 ### Training
 
 Pro Trainings-ID und Start zählt ein Name. Die Balken zeigen Anzahl,
 Stunden und, soweit bekannt, Kilometer je ISO-Woche ab Montag, bei mehr
-als 370 Tagen je Kalendermonat. Randperioden enthalten nur die gewählten
-Tage. Die Gesamtdauer wird auf volle Minuten gerundet (z. B. 18 h 21 min).
+als 370 Tagen je Kalendermonat und bei mehr als sechs Jahren je Kalenderjahr.
+Randperioden enthalten nur die gewählten Tage. Die Gesamtdauer wird auf volle
+Minuten gerundet (z. B. 18 h 21 min), ab 100 Stunden auf volle Stunden.
 Die Dauer einzelner Trainings steht in der Tabelle in h:mm:ss. Die Seite
 zeigt bekannte Sportarten auf Deutsch an. Für unbekannte Namen und als
 Grundlage des Sportfilters bleibt die Bezeichnung aus dem Export erhalten.
@@ -169,7 +179,8 @@ Hälfte der gewählten Kalendertage. Bei ungerader Zahl zählt der mittlere Tag
 zur zweiten Hälfte. Für die Änderung braucht jede Hälfte gültige Werte.
 
 Je Sportart zeigen zwei Diagramme pro Distanzklasse die mittlere Dauer einer
-Einheit in Minuten und das Tempo je Quartal. Grenzen sind 5, 10 und 15 km,
+Einheit in Minuten als Balken und das Tempo als Linie, schneller ist oben.
+Bis 200 Tage gilt ein Punkt je Monat, darüber je Quartal. Grenzen sind 5, 10 und 15 km,
 für Rad und Handbike 10, 25 und 50 km. Auf der Grenze beginnt die nächste
 Klasse. Neben der schnellsten Einheit ab zehn Minuten steht für jede Grenze
 die schnellste **ganze Einheit** mindestens dieser Länge, unabhängig von
@@ -181,8 +192,8 @@ Bei einer Sportart vergleichen die Wochenbalken für Dauer und bekannte
 Kilometer mit dem Mittel der vier vollen Vorwochen (Linie). Dafür liest
 die Trainingsseite ab dem Montag vier Wochen vor der ersten sichtbaren
 Woche. Wochen ohne erfasste Einheiten gehen mit null ein. Der zusätzliche
-Vorlauf beeinflusst weder Sportfilter noch Zeitraumwerte. Bei langen
-Zeiträumen bleibt der Wochenvergleich unter den Monatsbalken sichtbar.
+Vorlauf beeinflusst weder Sportfilter noch Zeitraumwerte. Bei Monats- und
+Jahresbalken entfällt der Wochenvergleich.
 „Längste Einheiten je Monat“ zeigt Strecke und Dauer separat mit Datum.
 
 HealthPush übermittelt vorhandene Strecken in Metern. [Health Auto Export v2](https://help.healthyapps.dev/en/health-auto-export/export-format/workouts/)
@@ -203,7 +214,8 @@ derselben Kombination aktualisiert es. Die Ziele wiederholen sich, bis du
 sie entfernst. Auch Einheiten vor dem Speichern in derselben Periode zählen.
 
 - Einheiten pro Woche (1 bis 100) und Kilometer pro Woche, Monat oder Jahr
-  vergleichen den erreichten Anteil mit der bereits verstrichenen Kalenderzeit.
+  vergleichen den erreichten Anteil mit der bereits verstrichenen Kalenderzeit,
+  die ein Strich im Balken markiert.
   Nicht erfasste Strecken fehlen in der Summe. Wochen beginnen montags.
 - Zieltempo pro Distanzklasse und Monat gilt für die schnellste ganze Einheit
   der Klasse. Beispiel für Laufen: 5:30 bedeutet höchstens fünf Minuten und

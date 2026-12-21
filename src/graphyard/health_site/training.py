@@ -60,10 +60,17 @@ def rate(items: list[Workout], per_km: bool) -> float | None:
     return seconds / distance if per_km else distance * 3600 / seconds
 
 
-def effort(w: Workout, per_km: bool) -> str:
-    assert w.km and w.speed
-    tempo = pace(w.seconds / w.km) + " min/km" if per_km else decimal(w.speed) + " km/h"
-    return f"{tempo} · {decimal(w.km)} km · {clock(w.seconds)} · {w.start:%d.%m.%Y}"
+def tempo(w: Workout) -> str:
+    if not w.km or not w.speed:
+        return "–"
+    if uses_pace(w.name):
+        return pace(w.seconds / w.km) + " min/km"
+    return decimal(w.speed) + " km/h"
+
+
+def effort(w: Workout) -> tuple[str, str, str, str]:
+    assert w.km
+    return tempo(w), f"{decimal(w.km)} km", clock(w.seconds), f"{w.start:%d.%m.%Y}"
 
 
 def comparisons(items: list[Workout], start: date, end: date) -> dict:
@@ -78,48 +85,76 @@ def comparisons(items: list[Workout], start: date, end: date) -> dict:
             default=None,
         )
         if best:
-            efforts.append((threshold, effort(best, per_km)))
+            efforts.append((threshold, effort(best)))
 
-    def quarter(day: date) -> int:
-        return day.year * 4 + (day.month - 1) // 3
+    # Quarters say little about a few weeks.
+    monthly = (end - start).days < 200
+    size = 1 if monthly else 3
+
+    def bucket(day: date) -> int:
+        return (day.year * 12 + day.month - 1) // size
 
     groups: dict[int, dict[int, list[Workout]]] = defaultdict(lambda: defaultdict(list))
     for w in valid:
         assert w.km
-        groups[band(name, w.km)][quarter(w.start.date())].append(w)
+        groups[band(name, w.km)][bucket(w.start.date())].append(w)
 
     plots = []
     for index, label in enumerate(bands(name)):
         if index not in groups:
             continue
         durations, rates = [], []
-        for q in range(quarter(start), quarter(end) + 1):
-            year, offset = divmod(q, 4)
-            day = date(year, 1 + offset * 3, 1)
+        previous = None
+        for q in range(bucket(start), bucket(end) + 1):
+            year, month = divmod(q * size, 12)
+            day = date(year, month + 1, 1)
             rows = groups[index][q]
             seconds = sum(w.seconds for w in rows) / len(rows) if rows else 0
             value = rate(rows, per_km)
-            text = f"Q{offset + 1} {year} · {len(rows)} Einheiten"
+            text = f"{day:%m/%Y}" if monthly else f"Q{month // 3 + 1} {year}"
+            text += f" · {len(rows)} {'Einheit' if len(rows) == 1 else 'Einheiten'}"
             if value:
-                tempo = pace(value) + " min/km" if per_km else decimal(value) + " km/h"
-                text += f" · Ø {clock(seconds)} · {tempo}"
+                average = (
+                    pace(value) + " min/km" if per_km else decimal(value) + " km/h"
+                )
+                text += f" · Ø {clock(seconds)} · {average}"
+                middle = day + timedelta(days=15 if monthly else 45)
+                rates.append(
+                    Mark(
+                        min(max(middle, start), end),
+                        value,
+                        text,
+                        value,
+                        previous != q - 1,
+                    )
+                )
+                previous = q
             durations.append(Mark(day, seconds / 60, text))
-            rates.append(Mark(day, value or 0, text))
         plots.append(
             (
                 label,
-                chart(durations, start, end, "min", bars=True, interval="quarter"),
+                chart(
+                    durations,
+                    start,
+                    end,
+                    "min",
+                    bars=True,
+                    interval="month" if monthly else "quarter",
+                ),
                 chart(
                     rates,
                     start,
                     end,
                     "min/km" if per_km else "km/h",
-                    bars=True,
-                    interval="quarter",
+                    invert=per_km,
                 ),
             )
         )
-    return {"efforts": efforts, "bands": plots}
+    return {
+        "efforts": efforts,
+        "bands": plots,
+        "band_period": "Monat" if monthly else "Quartal",
+    }
 
 
 def volume_comparison(

@@ -6,31 +6,36 @@
 {% if body|length > 1 %}
 <div class="sports">{% for metric in body %}<a href="#{{ metric.key }}">{{ metric.title }}</a>{% endfor %}</div>
 {% endif %}
+<div class="cards body">
 {% for metric in body %}
-<section id="{{ metric.key }}">
+<section id="{{ metric.key }}"{% if metric.key == "weight_body_mass" %} class="wide"{% endif %}>
   <div class="row"><h2>{{ metric.title }}</h2><small>Zuletzt am {{ metric.last|date:"d.m.Y" }}</small></div>
-  {% if metric.key == "fat_mass" %}<p>Berechnet aus Gewicht × Körperfettanteil ÷ 100. Beide Werte müssen zum exakt gleichen Zeitpunkt vorliegen und eindeutig sein.</p>{% endif %}
-  {% if metric.key == "lean_body_mass" %}<p>Die fettfreie Masse umfasst neben Muskeln auch Knochen, Organe und Wasser.</p>{% endif %}
   <div class="stats">
-    <div class="stat">Letzte Messung<strong>{{ metric.latest }} <small>{{ metric.unit }}</small></strong></div>
+    <div class="stat main">Letzte Messung<strong>{{ metric.latest }} <small>{{ metric.unit }}</small></strong></div>
     <div class="stat">7-Tage-Mittel<strong>{{ metric.trend }} <small>{{ metric.unit }}</small></strong></div>
-    <div class="stat">Trendänderung<strong>{% if metric.change %}{{ metric.change }} <small>{{ metric.delta_unit }}</small>{% else %}–{% endif %}</strong></div>
-    <div class="stat">Pro Woche<strong>{% if metric.weekly %}{{ metric.weekly }} <small>{{ metric.delta_unit }}</small>{% else %}–{% endif %}</strong></div>
+    <div class="stat">Im Zeitraum<strong>{% if metric.change %}{{ metric.change }} <small>{{ metric.delta_unit }}</small>{% else %}–{% endif %}</strong></div>
+    <div class="stat">{{ metric.rate_label }}<strong>{% if metric.rate %}{{ metric.rate }} <small>{{ metric.delta_unit }}</small>{% else %}–{% endif %}</strong></div>
   </div>
-  <div class="legend"><span class="line">7-Tage-Mittel</span><span>{% if metric.step == 1 %}Messungen{% else %}Ø je {{ metric.step }} Tage{% endif %}</span></div>
+  <div class="legend"><span class="line">7-Tage-Mittel{% if metric.step > 1 %}, je {{ metric.step }} Tage zusammengefasst{% endif %}</span>{% if metric.step == 1 %}<span>Messungen</span>{% endif %}</div>
   {% include "chart.html" with plot=metric.plot title=metric.title %}
-  <p>Minimum {{ metric.low }} {{ metric.unit }} · Maximum {{ metric.high }} {{ metric.unit }} · {{ metric.samples|length }} Messungen</p>
-  <details><summary>Wie wird der Trend berechnet?</summary>
-  <p>Jeder Messtag zählt einmal. Das Mittel berücksichtigt diesen und die sechs vorherigen Kalendertage. {% if metric.step > 1 %}Die Grafik mittelt Mess- und Trendwerte über Abschnitte von bis zu {{ metric.step }} Tagen. {% endif %}Nach mehr als sieben Tagen Abstand setzt die Linie neu an. Die Änderung vergleicht den ersten und letzten Trendwert im Zeitraum. Die Wochenrate rechnet diesen Unterschied auf sieben Tage um.</p></details>
+  <p>{{ metric.low }} bis {{ metric.high }} {{ metric.unit }} · {{ metric.count }} {% if metric.samples|length == 1 %}Messung{% else %}Messungen{% endif %}</p>
 </section>
 {% endfor %}
+</div>
 <section id="details">
   <h2>Messungen</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Zeitpunkt</th><th class="type">Körpermaß</th><th>Wert</th></tr></thead>
-    <tbody>{% for start,title,value,unit in details %}<tr><td>{{ start|date:"d.m.Y · H:i:s" }}</td><td class="type">{{ title }}</td><td>{{ value }} {{ unit }}</td></tr>{% endfor %}</tbody>
+  <div class="scroll" tabindex="0" role="group" aria-label="Tabelle der Messungen"><table>
+    <thead><tr><th>Zeitpunkt</th>{% for metric in body %}<th>{{ metric.title }} <small>{{ metric.unit }}</small></th>{% endfor %}</tr></thead>
+    <tbody>{% for start,values in details %}<tr><td>{{ start }}</td>{% for value in values %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
   </table></div>
   {% include "pager.html" %}
+</section>
+<section>
+  <details class="note"><summary>So rechnen wir</summary>
+  <p><b>Trend.</b> Jeder Messtag zählt einmal. Das Mittel berücksichtigt diesen und die sechs vorherigen Kalendertage. {% if body.0.step > 1 %}Die Grafik fasst die Trendwerte über Abschnitte von bis zu {{ body.0.step }} Tagen zusammen. {% endif %}Nach mehr als {{ body.0.pause }} Tagen ohne Messung setzt die Linie neu an.</p>
+  <p><b>Änderung.</b> Sie vergleicht den ersten und letzten Trendwert im Zeitraum, beim Körperfettanteil in Prozentpunkten. Der Wert daneben rechnet den Unterschied auf eine Woche, einen Monat oder ein Jahr um.</p>
+  {% for metric in body %}{% if metric.key == "fat_mass" %}<p><b>Fettmasse.</b> Gewicht × Körperfettanteil ÷ 100. Beide Werte müssen zum exakt gleichen Zeitpunkt vorliegen und eindeutig sein.</p>{% elif metric.key == "lean_body_mass" %}<p><b>Fettfreie Masse.</b> Sie umfasst neben Muskeln auch Knochen, Organe und Wasser.</p>{% endif %}{% endfor %}
+  </details>
 </section>
 {% else %}<section><p>Keine Messungen im Zeitraum.</p><a href="?range=all">Alle Messungen</a></section>{% endif %}
 {% endblock %}

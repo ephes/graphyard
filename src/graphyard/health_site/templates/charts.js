@@ -7,6 +7,12 @@ for (const plot of document.querySelectorAll(".plot")) {
     active = index;
     values[index]?.classList.add("active");
     output.textContent = values[index]?.dataset.label || "";
+    if (!output.textContent) return;
+    // Follow the point, but stay inside the plot.
+    const value = values[index], bar = value.tagName === "rect";
+    const x = bar ? value.x.baseVal.value + value.width.baseVal.value / 2 : value.cx.baseVal.value;
+    const room = plot.clientWidth - output.offsetWidth;
+    output.style.left = `${Math.max(0, Math.min(room, x - output.offsetWidth / 2))}px`;
   }
   function point(event) {
     const bounds = plot.getBoundingClientRect();

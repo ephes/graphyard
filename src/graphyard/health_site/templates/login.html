@@ -6,7 +6,8 @@
   {% if form %}
   <form method="post">
     {% csrf_token %}
-    {{ form.as_p }}
+    {{ form.non_field_errors }}
+    {% for field in form %}<p><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</p>{% endfor %}
     <input type="hidden" name="next" value="{{ next }}">
     <button>Anmelden</button>
   </form>

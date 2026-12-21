@@ -1,0 +1,10 @@
+{% if training.best or training.efforts %}
+<h3 class="band">Schnellste ganze Einheiten</h3>
+<div class="scroll" tabindex="0" role="group" aria-label="Tabelle der Bestwerte"><table>
+  <thead><tr><th>Mindestens</th><th>Tempo</th><th>Strecke</th><th>Dauer</th><th>Datum</th></tr></thead>
+  <tbody>
+  {% if training.best %}<tr><td>10 Minuten</td>{% for value in training.best %}<td>{{ value }}</td>{% endfor %}</tr>{% endif %}
+  {% for threshold,effort in training.efforts %}<tr><td>{{ threshold }} km</td>{% for value in effort %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endif %}

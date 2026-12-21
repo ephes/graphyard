@@ -1,6 +1,6 @@
 """Calendar-based summaries for the private dashboard."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
@@ -12,7 +12,17 @@ import httpx
 from django.core.paginator import Paginator
 
 from . import data, training as analysis
-from .charts import Mark, chart, clock, decimal, pace, total_duration
+from .charts import (
+    Mark,
+    big_duration,
+    chart,
+    clock,
+    decimal,
+    german,
+    pace,
+    total,
+    total_duration,
+)
 from .sports import sport_label
 
 PRESETS = {"30": "30 T", "90": "90 T", "1y": "1 J", "5y": "5 J", "all": "Alles"}
@@ -127,6 +137,15 @@ def measurement_context(
     start, end = min(trend), max(trend)
     change = trend[end] - trend[start]
     step = 30 if window.days > 2800 else 7 if window.days > 400 else 1
+    # At one point per 30 days, a two-week pause is narrower than the line.
+    pause = max(7, step) * DAY
+    rate_days, rate_label = (
+        (365.25, "Pro Jahr")
+        if window.days > 800
+        else (365.25 / 12, "Pro Monat")
+        if window.days > 180
+        else (7, "Pro Woche")
+    )
     marks = []
     previous = None
     groups: list[list[date]] = []
@@ -134,7 +153,7 @@ def measurement_context(
         bucket = (day - window.start).days // step
         if (
             previous is None
-            or day - previous > 7 * DAY
+            or day - previous > pause
             or bucket != (previous - window.start).days // step
         ):
             groups.append([])
@@ -143,7 +162,7 @@ def measurement_context(
     previous = None
     for group in groups:
         first, last = group[0], group[-1]
-        gap = previous is None or first - previous > 7 * DAY
+        gap = previous is None or first - previous > pause
         previous = last
         if step == 1:
             for i, value in enumerate(by_day[last]):
@@ -161,7 +180,7 @@ def measurement_context(
             smoothed = mean(trend[d] for d in group)
             marks.append(
                 Mark(
-                    last,
+                    first + (last - first) // 2,
                     avg,
                     f"{first:%d.%m.%y} – {last:%d.%m.%y} · Ø {decimal(avg)} {unit} · Ø Trend {decimal(smoothed)} {unit}",
                     smoothed,
@@ -170,19 +189,42 @@ def measurement_context(
             )
     values = [v for _, v in selected]
     return {
-        "plot": chart(marks, window.start, window.end, unit),
+        "plot": chart(marks, window.start, window.end, unit, line_only=step > 1),
         "step": step,
+        "pause": pause.days,
         "samples": [(t, decimal(v)) for t, v in reversed(selected)],
+        "count": german(f"{len(selected):,}"),
         "latest": decimal(values[-1]),
         "last": end,
         "trend": decimal(trend[end]),
         "change": decimal(change, signed=True) if end > start else None,
-        "weekly": decimal(change * 7 / (end - start).days, signed=True)
+        "rate_label": rate_label,
+        "rate": decimal(change * rate_days / (end - start).days, signed=True)
         if end > start
         else None,
         "low": decimal(min(values)),
         "high": decimal(max(values)),
     }
+
+
+def measurement_rows(body: list[dict]) -> list[tuple[str, list[str]]]:
+    """One row per instant. Repeated values of a metric share their cell."""
+    rows: dict[float, tuple[datetime, list[list[str]]]] = {}
+    for column, metric in enumerate(body):
+        for when, value in metric["samples"]:
+            row = rows.setdefault(when.timestamp(), (when, [[] for _ in body]))
+            row[1][column].append(value)
+    minutes = Counter(int(stamp // 60) for stamp in rows)
+    return [
+        (
+            # Seconds only matter if they tell two rows apart.
+            f"{when:%d.%m.%Y · %H:%M:%S}"
+            if minutes[int(stamp // 60)] > 1
+            else f"{when:%d.%m.%Y · %H:%M}",
+            [" / ".join(dict.fromkeys(values)) or "–" for values in cells],
+        )
+        for stamp, (when, cells) in sorted(rows.items(), reverse=True)
+    ]
 
 
 @dataclass(frozen=True)
@@ -371,16 +413,33 @@ def workout_context(
         periods.append(day)
         day = period_start(day + 32 * DAY, True) if monthly else day + 7 * DAY
     bars: dict[str, list[Mark]] = defaultdict(list)
-    if detail and runs:
+    if runs:
         result["running"]["plot"] = tempo_plot(
             runs, window, periods, True, goal or analysis.DEFAULT_PACE
         )
     per_km = single and analysis.uses_pace(items[0].name)
     unit = "min/km" if per_km else "km/h"
     fmt = pace if per_km else decimal
-    for day in periods:
-        group = grouped[day]
-        label = f"{day:%m/%Y}" if monthly else f"KW {day:%V/%G}"
+    anniversary = (window.end.month, window.end.day) >= (
+        window.start.month,
+        window.start.day,
+    )
+    full_years = window.end.year - window.start.year - (not anniversary)
+    interval = "year" if full_years >= 6 else "month" if monthly else "week"
+    volumes: dict[date, list[Workout]] = {day: grouped[day] for day in periods}
+    if interval == "year":
+        volumes = {
+            date(year, 1, 1): []
+            for year in range(window.start.year, window.end.year + 1)
+        }
+        for w in items:
+            volumes[date(w.start.year, 1, 1)].append(w)
+    for day, group in volumes.items():
+        label = {
+            "year": f"{day:%Y}",
+            "month": f"{day:%m/%Y}",
+            "week": f"KW {day:%V/%G}",
+        }[interval]
         duration = sum(w.seconds for w in group)
         distance = sum(w.km or 0 for w in group)
         bars["count"].append(Mark(day, len(group), f"{label} · Anzahl {len(group)}"))
@@ -394,16 +453,26 @@ def workout_context(
     result.update(
         {
             "count": len(items),
-            "duration": total_duration(sum(w.seconds for w in items)),
-            "km": decimal(total_km) if total_km else None,
+            "duration": big_duration(sum(w.seconds for w in items)),
+            "km": total(total_km) if total_km else None,
             "covered": sum(w.km is not None for w in items),
             "monthly": monthly,
+            "volume_period": {"year": "Jahr", "month": "Monat", "week": "Woche"}[
+                interval
+            ],
             "single": single,
             "unit": unit,
             "per_km": per_km,
             "name": sport_label(items[0].name) if single else "",
             "volume": [
-                chart(bars[key], window.start, window.end, unit, bars=True)
+                chart(
+                    bars[key],
+                    window.start,
+                    window.end,
+                    unit,
+                    bars=True,
+                    interval=interval,
+                )
                 for key, unit in (
                     ("count", "Anzahl"),
                     ("hours", "h"),
@@ -417,9 +486,7 @@ def workout_context(
                     sport_label(w.name),
                     clock(w.seconds),
                     decimal(w.km) if w.km else "–",
-                    (pace(w.seconds / w.km) if per_km and w.km else decimal(w.speed))
-                    if w.speed
-                    else "–",
+                    analysis.tempo(w),
                 )
                 for w in items
             ],
@@ -432,7 +499,10 @@ def workout_context(
         result.update(
             analysis.volume_comparison(items, history, window.start, window.end)
         )
-        if not monthly:
+        if monthly:
+            # Hundreds of weekly bars are thinner than a pixel.
+            del result["weekly"]
+        else:
             result["volume"][1:] = result["weekly"]
     tempo_items = runs if running else [w for w in items if w.speed]
     if single and detail and tempo_items:
@@ -462,7 +532,7 @@ def workout_context(
             default=None,
         )
         if best and best.speed and best.km:
-            result["best"] = analysis.effort(best, per_km)
+            result["best"] = analysis.effort(best)
     return result
 
 
@@ -522,21 +592,15 @@ def context(
         query["sport"] = training["sport"]
     rows = training.get("workouts", [])
     if page == "weight":
-        rows = sorted(
-            [
-                (when, metric["title"], value, metric["unit"])
-                for metric in body
-                for when, value in metric["samples"]
-            ],
-            key=lambda row: row[0].timestamp(),
-            reverse=True,
-        )
+        rows = measurement_rows(body)
     return {
         "page": page,
         "window": window,
         "presets": PRESETS.items(),
         "today": today,
         "body": body,
+        "weight": next((m for m in body if m["key"] == "weight_body_mass"), None),
+        "composition": [m for m in body if m["key"] != "weight_body_mass"],
         "training": training,
         "range_query": urlencode(window.params()),
         "explicit_range": "range" in params or window.key == "custom",

@@ -15,7 +15,7 @@ from django.core.cache import cache
 from django.test import Client, override_settings
 
 from graphyard.health_auto_export import _decode_points
-from graphyard.health_site import dashboard, data, goals, training
+from graphyard.health_site import charts, dashboard, data, goals, training
 
 
 @pytest.fixture(autouse=True)
@@ -332,7 +332,7 @@ def test_weight_calendar_window_uses_prior_days_and_resets_after_gap():
     result = dashboard.measurement_context(rows, window, "kg")
     assert result["latest"] == "79,0"
     assert result["trend"] == "78,0"
-    assert result["change"] == "+6,0" and result["weekly"] == "+4,2"
+    assert result["change"] == "+6,0" and result["rate"] == "+4,2"
     assert len(result["plot"]["paths"]) == 2
     assert len(result["plot"]["dots"]) == 5
     assert all(not label.endswith(",") for _, label in result["plot"]["ticks"])
@@ -353,12 +353,14 @@ def test_weight_aggregation_and_one_day():
         )
         assert result["step"] == step
         assert len(result["plot"]["dots"]) <= days // step + 2
-        assert len(result["plot"]["paths"]) == (1 if days == 401 else 2)
+        assert len(result["plot"]["paths"]) == 1
+        assert result["rate_label"] == ("Pro Monat" if days == 401 else "Pro Jahr")
+        assert all(dot["quiet"] for dot in result["plot"]["dots"])
         assert result["low"] == result["high"] == "68,1"
     one = dashboard.measurement_context(
         rows, dashboard.Period(start, start, "custom"), "kg"
     )
-    assert one["change"] is None and one["weekly"] is None
+    assert one["change"] is None and one["rate"] is None
     assert one["plot"]["dots"][0]["x"] == "50.000"
     assert len(one["plot"]["ticks"]) >= 2
 
@@ -410,7 +412,7 @@ def test_speed_uses_matching_totals_only_and_no_mixed_sports():
     assert result["delta"] == "−1:00" and result["speed"] == "5:27"
     assert result["kmh"] == "11,0"
     assert result["km"] == "22,0" and result["duration"] == "3 h 30 min"
-    assert "5:00 min/km" in result["best"]
+    assert result["best"][0] == "5:00 min/km"
     assert len(result["speed_plot"]["paths"]) == 1
     assert any(
         "Trend 5:27 min/km" in dot["label"] for dot in result["speed_plot"]["dots"]
@@ -484,7 +486,7 @@ def test_overview_and_filtered_details_use_account_only(signed_in, site):
     ]
     params = {"from": "2024-03-01", "to": "2024-03-31", "bucket": "foreign"}
     overview = signed_in.get("/", params)
-    assert overview.status_code == 200 and overview.content.count(b'class="plot"') == 2
+    assert overview.status_code == 200 and overview.content.count(b'class="plot"') == 3
     assert b"/gewicht/?" in overview.content and b"77,1 kg" in overview.content
     assert b"Laufen" in overview.content and b"Radfahren" in overview.content
     assert b"3 h 0 min " in overview.content and b"3 h 0 min h" not in overview.content
@@ -506,6 +508,75 @@ def test_overview_and_filtered_details_use_account_only(signed_in, site):
         assert "foreign" not in call.kwargs["json"]["query"]
 
 
+def test_axis_labels_use_calendar_boundaries_and_german_numbers():
+    def labels(start, end):
+        return [text for _, text in charts.calendar_labels(start, end)]
+
+    end = date(2024, 12, 22)
+    assert labels(date(2024, 12, 20), end) == ["20.12.", "21.12.", "22.12."]
+    assert labels(date(2024, 11, 23), end)[0] == "25.11."
+    assert labels(date(2024, 9, 24), end) == ["Okt", "Nov", "Dez"]
+    assert labels(date(2022, 12, 22), end) == ["Jan 23", "Jul 23", "Jan 24", "Jul 24"]
+    assert labels(date(2019, 12, 23), end) == [str(y) for y in range(2020, 2025)]
+    assert labels(end, end) == ["22.12.24"]
+    weeks = [date(2024, 1, 1) + timedelta(weeks=i) for i in range(20)]
+    assert [x for _, x in charts.bar_labels(weeks, "week")] == [
+        "Jan",
+        "Feb",
+        "Mär",
+        "Apr",
+        "Mai",
+    ]
+    assert charts.decimal(-0.5, signed=True) == "−0,5"
+    assert charts.decimal(12345.6) == "12.345,6" and charts.total(3427.2) == "3.427"
+    assert charts.big_duration(360000) == "100 h"
+
+
+def test_long_ranges_show_yearly_volume_without_weekly_hairlines():
+    rows = [session("2024-03-01T10:00Z", 5), session("2017-03-01T10:00Z", 7)]
+    window = dashboard.Period(date(2016, 6, 1), date(2024, 6, 1), "custom")
+    result = dashboard.workout_context(rows, window, "")
+    assert result["volume_period"] == "Jahr" and "weekly" not in result
+    for end, period in [(date(2023, 12, 31), "Monat"), (date(2024, 1, 2), "Jahr")]:
+        window = dashboard.Period(date(2018, 1, 1), end, "custom")
+        inside = [session("2020-03-01T10:00Z", 5)]
+        context = dashboard.workout_context(inside, window, "")
+        assert context["volume_period"] == period
+    dots = result["volume"][0]["dots"]
+    assert len(dots) == 9 and dots[1]["label"] == "2017 · Anzahl 1"
+
+
+def test_table_tempo_uses_the_unit_of_each_sport():
+    ride = session("2024-03-01T10:00Z", 10, 1800, "Cycling")
+    assert training.tempo(ride) == "20,0 km/h"
+    assert training.tempo(session("2024-03-01T10:00Z", 5)) == "6:00 min/km"
+    assert training.tempo(session("2024-03-01T10:00Z", None)) == "–"
+
+
+def test_conflicting_measurements_keep_every_value():
+    when = data.local("2024-03-01T10:00Z")
+    body = [
+        {"samples": [(when, "70,0"), (when, "71,0"), (when, "70,0")]},
+        {"samples": [(when, "20")]},
+    ]
+    assert dashboard.measurement_rows(body) == [
+        ("01.03.2024 · 11:00", ["70,0 / 71,0", "20"])
+    ]
+    body[1]["samples"] = [(when + timedelta(seconds=5), "20")]
+    assert dashboard.measurement_rows(body) == [
+        ("01.03.2024 · 11:00:05", ["–", "20"]),
+        ("01.03.2024 · 11:00:00", ["70,0 / 71,0", "–"]),
+    ]
+
+
+def test_line_only_points_sit_on_the_line():
+    start, end = date(2024, 1, 1), date(2024, 3, 1)
+    marks = [charts.Mark(start, 10, "", 12), charts.Mark(end, 20, "", 14)]
+    plot = charts.chart(marks, start, end, "kg", line_only=True)
+    points = [point.split(",")[1] for point in plot["paths"][0].split()]
+    assert [dot["y"] for dot in plot["dots"]] == points
+
+
 def test_fractional_ticks():
     rows = [weight(1, 70), weight(2, 70.8)]
     window = dashboard.Period(date(2024, 1, 1), date(2024, 1, 2), "custom")
@@ -518,7 +589,10 @@ def test_pagination_preserves_selection(signed_in, site):
     site.side_effect = [
         response(
             "_time,_value,metric\n"
-            + "2024-01-02T10:00:00Z,64.748232,weight_body_mass\n" * 32
+            + "".join(
+                f"2024-01-02T10:{minute:02}:00Z,64.748232,weight_body_mass\n"
+                for minute in range(32)
+            )
         )
     ]
     result = signed_in.get("/gewicht/?from=2024-01-01&to=2024-01-02&page=2")
@@ -622,15 +696,11 @@ def test_body_cards_trends_and_links_use_only_visible_metrics(signed_in, site):
     for result in [overview, details]:
         assert result.status_code == 200
         html = result.content.decode()
-        assert html.count('class="plot"') == 5
+        assert html.count('class="plot"') == (1 if result is overview else 5)
         assert "Körpergröße" not in html and "Taillenumfang" not in html
-        assert "Fettfreie Masse" in html and "63,5 kg" in html
-        assert "Fettmasse" in html and "16,0 kg" in html and "27,7 kg/m²" in html
-        assert (
-            "20,0 % · Trend 18,0 %" in html
-            and "+5,0" in html
-            and "Prozentpunkte" in html
-        )
+        assert "Fettfreie Masse" in html and "63,0" in html
+        assert "Fettmasse" in html and "16,0" in html and "27,7" in html
+        assert "+5,0" in html and "Prozentpunkte" in html
         by_key = {metric["key"]: metric for metric in result.context["body"]}
         assert len(by_key["body_fat_percentage"]["plot"]["paths"]) == 2
         assert len(by_key["body_fat_percentage"]["plot"]["dots"]) == 4
@@ -643,7 +713,14 @@ def test_body_cards_trends_and_links_use_only_visible_metrics(signed_in, site):
         b'id="lean_body_mass"' in details.content
         and b"exakt gleichen Zeitpunkt" in details.content
     )
-    assert len(details.context["details"]) == 9
+    assert "63,5 <small>kg" in details.content.decode()
+    assert "20,0 % · Trend 18,0 %" in details.content.decode()
+    assert [values for _, values in details.context["details"]] == [
+        ["–", "24,0", "–", "–", "–"],
+        ["–", "22,0", "–", "–", "–"],
+        ["–", "21,0", "–", "63,0", "–"],
+        ["80,0", "20,0", "16,0", "64,0", "27,7"],
+    ]
     flux = site.call_args.kwargs["json"]["query"]
     for key, unit in data.BODY_UNITS.items():
         assert f'r.metric == "{key}" and r.units == "{unit}"' in flux
@@ -735,13 +812,15 @@ def test_quarters_and_minimum_distances(name):
     )
     assert result["unit"] == ("km/h" if bike else "min/km")
     assert [k for k, _ in result["efforts"]] == [a, b]
-    assert "01.04.2024" in result["efforts"][0][1]
+    assert result["efforts"][0][1][3] == "01.04.2024"
     _, duration, tempo = result["bands"][0]
     assert len(duration["dots"]) == 4
     assert "Q1 2024" in duration["dots"][0]["label"]
     assert "Ø 0:27:30" in duration["dots"][1]["label"]
     assert ("22,9 km/h" if bike else "5:00 min/km") in tempo["dots"][1]["label"]
-    assert tempo["dots"][2]["height"] == "0.000"
+    assert len(tempo["dots"]) == 2 and len(tempo["paths"]) == 1
+    # Faster is up, for pace and for speed.
+    assert float(tempo["dots"][1]["y"]) < float(tempo["dots"][0]["y"])
     assert result["longest"][0][0] == date(2024, 10, 1)
 
 

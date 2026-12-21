@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Tidy up the [health dashboard](docs/health-site.md#zeitraum-und-bedienung).
+  The overview now has four cards with a pace chart and compact body values.
+  Axes mark calendar boundaries, long ranges use trend lines and yearly
+  volume, pace per distance is a line with faster on top, and tables show
+  one row per weighing and the matching tempo unit per sport. Goals show
+  the elapsed time in the progress bar.
+
 - Speed up long [health dashboard ranges](docs/health-site.md#ladezeit-und-aktualität)
   with smaller parallel reads and per-account reuse of older samples and
   workout summaries. The latest 96 days of the selection refresh on every

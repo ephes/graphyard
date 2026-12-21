@@ -34,6 +34,7 @@ _LABELS = {
     "Swimming": "Schwimmen",
     "Table Tennis": "Tischtennis",
     "Track and Field": "Leichtathletik",
+    "Strength Training": "Krafttraining (allgemein)",
     "Traditional Strength Training": "Krafttraining",
     "Walking": "Gehen",
     "Water Fitness": "Wassergymnastik",

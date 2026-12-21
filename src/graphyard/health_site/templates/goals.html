@@ -3,9 +3,27 @@
 {% block content %}
 <div class="training">
   <div class="heading row"><h1>Trainingsziele</h1><a href="/training/">Zum Verlauf →</a></div>
+  {% if cards %}
+  <section>
+    <h2>Aktueller Stand</h2>
+    {% for pk,sport,label,info in cards %}
+    <div class="goal">
+      <div class="row"><h3>{{ sport }} · {{ label }}</h3><strong class="{% if info.status == 'Im Rückstand' %}behind{% elif info.status == 'Offen' %}open{% else %}good{% endif %}">{{ info.status }}</strong></div>
+      <p>{{ info.actual }} von {{ info.goal }} · {{ info.percent }} %</p>
+      <div class="progress"><progress aria-label="{{ sport }} · {{ label }}" max="100" value="{{ info.percent }}"></progress>{% if info.mark is not None %}<i style="left:{{ info.mark }}%"></i>{% endif %}</div>
+      <div class="row">
+        <small>{{ info.start|date:"d.m.y" }} – {{ info.end|date:"d.m.y" }} · {{ info.elapsed }} % vergangen</small>
+        <form method="post">{% csrf_token %}<button class="plain" name="delete" value="{{ pk }}" aria-label="{{ sport }} · {{ label }} entfernen">Entfernen</button></form>
+      </div>
+    </div>
+    {% endfor %}
+    <details class="note"><summary>So rechnen wir</summary>
+    <p>Der Strich im Balken zeigt, wie viel vom Zeitraum schon vergangen ist. Liegt der Balken dahinter, bist du im Rückstand. Bei den Kilometern zählen nur erfasste Strecken. Die Ziele beginnen jede Woche, jeden Monat oder jedes Jahr neu. Beim Tempo je Distanzklasse zählt die schnellste ganze Einheit im Monat.</p></details>
+  </section>
+  {% endif %}
   <section id="laufpace">
     <h2>Durchschnittspace beim Laufen</h2>
-    <p>Die Ziellinie gilt für alle Laufstrecken im gewählten Zeitraum. Genau auf der Linie ist das Ziel noch offen. {% if not running_goal %}Der Wert ist ein Vorschlag.{% endif %}</p>
+    <p>Diese Pace ist die Ziellinie in deinen Laufdiagrammen.{% if not running_goal %} Der Wert ist ein Vorschlag.{% endif %}</p>
     <form class="dates" method="post" action="#laufpace">
       {% csrf_token %}
       <label>{{ running_form.running_pace.label }}{{ running_form.running_pace }}{{ running_form.running_pace.errors }}</label>
@@ -13,23 +31,6 @@
       {% if running_goal %}<button class="plain" name="delete" value="{{ running_goal.pk }}" formnovalidate>Auf Vorschlag zurücksetzen</button>{% endif %}
     </form>
   </section>
-  {% if cards %}
-  <section>
-    <h2>Aktueller Stand</h2>
-    <p>Bei den Kilometern zählen nur erfasste Strecken. Die Ziele beginnen jede Woche, jeden Monat oder jedes Jahr neu. Bei Kilometern und Einheiten zählt der Anteil der verstrichenen Zeit. Beim Tempo je Distanzklasse zählt die schnellste ganze Einheit im Monat.</p>
-    {% for pk,sport,label,info in cards %}
-    <div class="goal">
-      <div class="row"><h3>{{ sport }} · {{ label }}</h3><strong>{{ info.status }}</strong></div>
-      <p>{{ info.actual }} von {{ info.goal }} · {{ info.percent }} %</p>
-      <progress aria-label="{{ sport }} · {{ label }}" max="100" value="{{ info.percent }}"></progress>
-      <div class="row">
-        <small>{{ info.start|date:"d.m.y" }} – {{ info.end|date:"d.m.y" }} · {{ info.elapsed }} % vergangen</small>
-        <form method="post">{% csrf_token %}<button class="plain" name="delete" value="{{ pk }}" aria-label="{{ sport }} · {{ label }} entfernen">Entfernen</button></form>
-      </div>
-    </div>
-    {% endfor %}
-  </section>
-  {% endif %}
   <section id="ziel">
     <h2>Ziel festlegen</h2>
     <p>Wählst du Sportart und Ziel erneut, ersetzt du den bisherigen Wert. Gib die Pace als Minuten:Sekunden ein (z. B. 5:30), Kilometer und km/h als Zahl (z. B. 12,5).</p>
@@ -41,15 +42,15 @@
   </section>
   <section>
     <h2>Vorschläge aus acht Wochen</h2>
-    <p>Der Schnitt der letzten acht vollen Wochen enthält auch Pausen. Ab acht Einheiten schlagen wir den abgerundeten Wochenschnitt vor. Bei vollständigen Strecken kommen bis zu 5 % zum Kilometerschnitt hinzu. Du entscheidest, was zu dir passt.</p>
+    <p>Dein Wochenschnitt mit Pausen, bei Kilometern plus höchstens 5 %. Du entscheidest, was zu dir passt.</p>
     {% for key,sport,kind,label,value in ideas %}
-    <form class="goal row" method="post">
+    <form class="goal idea" method="post">
       {% csrf_token %}
       <input type="hidden" name="sport" value="{{ key }}">
       <input type="hidden" name="kind" value="{{ kind }}">
       <input type="hidden" name="target" value="{{ value }}">
-      <span>{{ sport }} · <b>{{ value }}</b> {{ label }}</span>
-      <button>Übernehmen</button>
+      <span>{{ sport }} · {{ label }}: <b>{{ value }}</b></span>
+      <button class="quiet">Übernehmen</button>
     </form>
     {% empty %}<p>Keine neuen Vorschläge. Für eine Empfehlung brauchen wir mindestens vier aktive Wochen, eine davon in den letzten zwei abgeschlossenen Wochen.</p>{% endfor %}
   </section>
