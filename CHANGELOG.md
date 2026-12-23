@@ -2,11 +2,22 @@
 
 ## Unreleased
 
+- Rust agent (`agent-rs/`): version 0.4.6, released as `agent-rs-v0.4.6`
+  (built and published locally by `agent-rs/scripts/local_release.py`). It
+  carries the Rust agent changes merged since `agent-rs-v0.4.5` (entries
+  below): HTTP responses are logged only when they failed; the
+  `condition_evaluator` heartbeat and `evaluate-conditions` count published
+  and superseded results; `serde_json` 1.0.157 and `rustix` 1.1.6 (advisory
+  updates; an object key equal to `$serde_json::private::RawValue` is refused
+  as invalid JSON). No new schema and no new configuration: `--check-schema`
+  still needs graphyard migration
+  `0015_alter_conditiondefinition_breach_minutes_and_more`.
+
 - Rust agent: log an HTTP response only when it failed (collector requests
   with status 400 or above, InfluxDB requests outside 2xx). Successful requests
   were 93 % of the agent's journal lines on macmini. The per-minute
-  `Metric specs:` and `Condition eval:` summaries stay. Takes effect with the
-  next `agent-rs-v…` release (after `agent-rs-v0.4.5`).
+  `Metric specs:` and `Condition eval:` summaries stay. Released with
+  `agent-rs-v0.4.6`.
 
 - Tests: the settings fixture generator's stand-in connection has the
   `settings_dict` that the read-only check of the SQLite pragmas reads. Without
@@ -197,10 +208,8 @@
   now report such a key as invalid JSON where Python keeps it; documented as
   a parser difference in `agent-rs/PLAN.md` D-11 and pinned by a test (no
   production config or endpoint is known to use this serde_json-internal
-  name). The
-  deployed agents keep `serde_json` 1.0.154 until the owner releases the next
-  `agent-rs-v…` (after `agent-rs-v0.4.5`) and the ops-control pin
-  `graphyard_agent_rust_version` is rolled out per host.
+  name). Released
+  with `agent-rs-v0.4.6`; agents up to 0.4.5 keep `serde_json` 1.0.154.
 
 - Tests: the Docker cleanup test of `agent-rs/scripts/local_release.py` checks
   exit status and a missing `docker` under the production deadline and the
