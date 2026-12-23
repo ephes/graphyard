@@ -8,6 +8,10 @@
   `Metric specs:` and `Condition eval:` summaries stay. Takes effect with the
   next `agent-rs-v…` release (after `agent-rs-v0.4.5`).
 
+- Tests: the settings fixture generator's stand-in connection has the
+  `settings_dict` that the read-only check of the SQLite pragmas reads. Without
+  it the fixture drift check reported `settings.json` as stale.
+
 - Tidy up the [health dashboard](docs/health-site.md#zeitraum-und-bedienung).
   The overview now has four cards with a pace chart and compact body values.
   Axes mark calendar boundaries, long ranges use trend lines and yearly

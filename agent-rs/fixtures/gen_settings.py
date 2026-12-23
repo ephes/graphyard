@@ -255,6 +255,7 @@ class _RecordingConnection:
     vendor = "sqlite"
 
     def __init__(self) -> None:
+        self.settings_dict: dict[str, Any] = {}
         self.statements: list[str] = []
 
     def cursor(self) -> _RecordingCursor:
