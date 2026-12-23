@@ -303,8 +303,8 @@ stdout carries the start line, `Metric specs: ...`, `Condition eval: ...` and
 output worker that may drop lines under backpressure (see "Bounded output").
 stderr carries
 the log records as bare messages (INFO and above from the agent's crates,
-warnings from libraries), `CommandError: ...` and the `Metric collection
-failed: ...` / `Condition eval failed: ...` lines. Exit codes: 0 for
+warnings from libraries; an HTTP response is logged only when it failed),
+`CommandError: ...` and the `Metric collection failed: ...` / `Condition eval failed: ...` lines. Exit codes: 0 for
 a successful `--run-once` or signal cancellation of pending work. A one-shot
 run that already finished with a failure before SIGINT or SIGTERM, or that
 fails during the shutdown grace period, still exits 1. Command, environment, database and schema

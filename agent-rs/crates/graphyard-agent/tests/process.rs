@@ -235,10 +235,7 @@ fn run_once_calls_both_loops_and_writes_only_to_the_file() {
          Condition eval: evaluated=1 failed=0\n"
     );
     let stderr = text(&output.stderr);
-    assert!(
-        stderr.contains("Collector HTTP response: method=GET status=200\n"),
-        "{stderr}"
-    );
+    assert!(!stderr.contains("HTTP response"), "{stderr}");
     // The query reached the fake InfluxDB, no write request did.
     assert_eq!(
         server.requests(),

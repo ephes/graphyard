@@ -674,7 +674,9 @@ Log records go to stderr as the bare message (production `LOGGING` has a root
 text up to the interpolated exception text; D-10 escaping):
 
 - Collector HTTP logs contain method and numeric status only; Python suppresses
-  HTTP client request logs. Influx response logs also contain only method/status;
+  HTTP client request logs. Influx response logs also contain only method/status.
+  Rust logs only failed responses: Collector status 400 and above, Influx any
+  status outside 2xx (since 2026-12-23; the per-minute summaries cover the rest);
 - subject/metric mapping warnings of `_resolve_subject_mapping` and
   `_resolve_home_assistant_metric_mapping` (warn-once keys as in Python),
   `Spec <name> failed subject resolution for entity_id=<id>`;
@@ -1157,7 +1159,8 @@ holds all of the agent's SQL, for `ingest_token` and fails if found.
   `urljoin` and `page_probe` fixture cases. Automatic following (UniFi) reads
   every redirect body, at most 20 redirects (`send_following_redirects`).
 - `HTTP Request: <METHOD> <url> "<version> <code> <reason>"` (INFO) after
-  each response head, for every hop, as `Client._send_single_request`.
+  each response head, for every hop, as `Client._send_single_request`. Rust
+  writes its own shorter line and only for status 400 and above (3.6).
 - Exception classification for the page probe (`except (httpx.HTTPError,
   _PageProbeLimitExceeded, _PageProbeDeadlineExceeded)`): transport errors,
   timeouts, `TooManyRedirects`, `UnsupportedProtocol` are `HTTPError`

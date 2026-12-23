@@ -32,8 +32,8 @@ use crate::flux::{
 use crate::sql::{sql_query, sql_samples};
 use crate::window::{ConditionQuery, QueryRange, condition_window};
 use crate::write::{
-    Target, USER_AGENT_VALUE, bounded_body, budget_error, build_client, quote_plus,
-    transport_error, urllib3_url,
+    Target, USER_AGENT_VALUE, bounded_body, budget_error, build_client, log_failed_response,
+    quote_plus, transport_error, urllib3_url,
 };
 
 /// `influx.SQL_QUERY_MAX_BODY_BYTES`: the decoded v3 response cap.
@@ -170,10 +170,7 @@ impl QueryClient {
             .await
             .map_err(|err| transport_error(&err, &target, timeout))?;
         let status = response.status();
-        log::info!(
-            "Influx HTTP response: method=POST status={}",
-            status.as_u16()
-        );
+        log_failed_response(status);
         if !status.is_success() {
             let reason = latin1(&reason_phrase(&response));
             let headers = response.headers().clone();
@@ -265,10 +262,7 @@ impl QueryClient {
             .await
             .map_err(|err| sql_failed(httpx_error_class(&err)))?;
         let status = response.status();
-        log::info!(
-            "Influx HTTP response: method=POST status={}",
-            status.as_u16()
-        );
+        log_failed_response(status);
         if status == StatusCode::NOT_FOUND {
             return Err(QueryError::config(
                 "InfluxDB v3 SQL endpoint not found. Set INFLUX_API_MODE=v2 for InfluxDB 2.",

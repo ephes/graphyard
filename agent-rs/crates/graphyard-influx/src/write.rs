@@ -369,10 +369,7 @@ impl InfluxWriter {
             }
         })?;
         let status = response.status();
-        log::info!(
-            "Influx HTTP response: method=POST status={}",
-            status.as_u16()
-        );
+        log_failed_response(status);
         let headers = diagnostic_headers(status, response.headers());
         // Complete the bounded transfer before crediting a successful status.
         let body = bounded_body(response, self.max_body_bytes, "write", &target, timeout).await?;
@@ -388,6 +385,17 @@ impl InfluxWriter {
                 &body[..body.floor_char_boundary(ERROR_DIAGNOSTIC_BYTES.min(body.len()))],
             ),
         })
+    }
+}
+
+/// One line per answered request that failed. Successful ones are not logged:
+/// the agent's per-minute summaries cover them.
+pub(crate) fn log_failed_response(status: StatusCode) {
+    if !status.is_success() {
+        log::info!(
+            "Influx HTTP response: method=POST status={}",
+            status.as_u16()
+        );
     }
 }
 

@@ -278,6 +278,7 @@ async fn automatic_redirects_follow_httpx_rules() {
         "Authorization is dropped on a cross-origin redirect"
     );
 
+    let before = server.requests().len();
     logs::capture();
     let err = send_following_redirects(
         &client,
@@ -290,10 +291,11 @@ async fn automatic_redirects_follow_httpx_rules() {
     assert_eq!(err.kind, ErrorKind::TooManyRedirects);
     assert_eq!(err.message, "Exceeded maximum allowed redirects.");
     assert_eq!(
-        logs::lines().len(),
+        server.requests().len() - before,
         21,
         "21 requests, the 21st redirect is refused"
     );
+    assert!(logs::lines().is_empty(), "redirects are not logged");
 }
 
 #[tokio::test]
@@ -447,7 +449,8 @@ async fn redirect_to_another_scheme_is_unsupported_protocol() {
         "Request URL has an unsupported protocol 'ftp://'."
     );
     assert!(err.kind.is_page_probe_warning());
-    assert_eq!(logs::lines().len(), 1);
+    assert_eq!(server.requests().len(), 1);
+    assert!(logs::lines().is_empty(), "redirects are not logged");
 }
 
 #[tokio::test]
@@ -460,10 +463,7 @@ async fn ws_urls_are_plain_http_requests() {
         .expect("ws as http");
     assert_eq!(result.status_code, 200);
     assert_eq!(server.requests()[0].line(), "GET /socket");
-    assert_eq!(
-        logs::lines(),
-        ["Collector HTTP response: method=GET status=200".to_owned()]
-    );
+    assert_eq!(logs::lines(), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -510,7 +510,6 @@ async fn status_line_details_reach_log_and_errors() {
             "Collector HTTP response: method=GET status=404".to_owned(),
             "Collector HTTP response: method=GET status=404".to_owned(),
             "Collector HTTP response: method=GET status=413".to_owned(),
-            "Collector HTTP response: method=GET status=200".to_owned(),
         ]
     );
 }

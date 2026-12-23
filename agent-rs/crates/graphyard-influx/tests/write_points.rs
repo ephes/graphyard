@@ -413,7 +413,7 @@ async fn run_case(writer: &InfluxWriter, case: &Value) {
         .as_array()
         .expect("logs")
         .iter()
-        .map(|record| {
+        .filter_map(|record| {
             let message = record
                 .get("d10_message")
                 .unwrap_or(&record["message"])
@@ -421,6 +421,10 @@ async fn run_case(writer: &InfluxWriter, case: &Value) {
                 .expect("message");
             let message = if message.starts_with("HTTP Request: ") {
                 let parts: Vec<_> = message.split_whitespace().collect();
+                // Rust logs only the failed responses.
+                if parts[5].starts_with('2') {
+                    return None;
+                }
                 format!(
                     "Influx HTTP response: method={} status={}",
                     parts[2], parts[5]
@@ -428,7 +432,7 @@ async fn run_case(writer: &InfluxWriter, case: &Value) {
             } else {
                 message.to_owned()
             };
-            (s(record, "level").to_owned(), message)
+            Some((s(record, "level").to_owned(), message))
         })
         .collect();
     // Rust reports the normalization result before the HTTP exchange.
@@ -812,13 +816,14 @@ async fn mixed_batch_reports_rejection_before_the_write_response() {
                     || message.starts_with("Influx HTTP response: ")
             })
             .collect();
-        assert_eq!(
-            receipts,
-            [
-                "metrics_write_rejected category=normalization rejected_points=1 written_points=1 total_points=2".to_owned(),
-                format!("Influx HTTP response: method=POST status={status}"),
-            ],
-        );
+        let mut expected = vec![
+            "metrics_write_rejected category=normalization rejected_points=1 written_points=1 total_points=2",
+        ];
+        // Only the failed response is logged.
+        if status == 400 {
+            expected.push("Influx HTTP response: method=POST status=400");
+        }
+        assert_eq!(receipts, expected);
         let requests = recorder.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].body.lines().count(), 1);

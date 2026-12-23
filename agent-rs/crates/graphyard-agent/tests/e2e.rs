@@ -338,15 +338,13 @@ fn run_once_writes_the_rows_and_lines_of_every_collector_family() {
     );
     let stderr = text(&output.stderr);
     for line in [
-        "Collector HTTP response: method=GET status=200".to_owned(),
-        "Collector HTTP response: method=GET status=200".to_owned(),
-        "Collector HTTP response: method=GET status=200".to_owned(),
         "Spec c ha missing config.subject_mapping; using default entity_name_slug mapping"
             .to_owned(),
         "Ignoring host_filter for non-host condition id=2 name=svc".to_owned(),
     ] {
         assert!(stderr.lines().any(|l| l == line), "{line}\n{stderr}");
     }
+    assert!(!stderr.contains("HTTP response"), "{stderr}");
 
     // Collector requests in spec order, then one Flux query per condition;
     // the shadow mode sends no write request.
@@ -572,7 +570,7 @@ fn evaluate_conditions_writes_the_condition_rows_and_the_heartbeat() {
     );
     assert_eq!(
         text(&output.stderr),
-        "Influx HTTP response: method=POST status=200\nIgnoring host_filter for non-host condition id=2 name=svc\nInflux HTTP response: method=POST status=200\n"
+        "Ignoring host_filter for non-host condition id=2 name=svc\n"
     );
     let targets: Vec<String> = fake.requests().into_iter().map(|r| r.target).collect();
     assert_eq!(targets, ["/api/v2/query?org=graphyard"; 2]);

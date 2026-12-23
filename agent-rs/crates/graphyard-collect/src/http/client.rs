@@ -570,11 +570,15 @@ impl HttpClient {
             hyper::Version::HTTP_10 => "HTTP/1.0",
             _ => "HTTP/1.1",
         };
-        log::info!(
-            "Collector HTTP response: method={} status={}",
-            request.method.as_str(),
-            status
-        );
+        // Successes and redirects are not logged: the agent's per-minute
+        // summaries cover them.
+        if status >= 400 {
+            log::info!(
+                "Collector HTTP response: method={} status={}",
+                request.method.as_str(),
+                status
+            );
+        }
         let encodings = header_text(&parts.headers, "content-encoding").unwrap_or_default();
         let mut response = Response {
             body,

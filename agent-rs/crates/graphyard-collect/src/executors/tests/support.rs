@@ -282,21 +282,24 @@ pub(super) async fn replay(case: &Value, origin: &str, run: Run) {
         );
     }
 
-    // `HTTP Request:` lines.
+    // `HTTP Request:` lines; Rust logs only error statuses.
     let expected_log: Vec<String> = case["log"]
         .as_array()
         .expect("log")
         .iter()
-        .map(|line| {
+        .filter_map(|line| {
             let line = localise.text(line.as_str().expect("log line"));
             if line.starts_with("HTTP Request: ") {
                 let parts: Vec<_> = line.split_whitespace().collect();
-                format!(
+                if parts[5].parse::<u16>().expect("status") < 400 {
+                    return None;
+                }
+                Some(format!(
                     "Collector HTTP response: method={} status={}",
                     parts[2], parts[5]
-                )
+                ))
             } else {
-                line
+                Some(line)
             }
         })
         .collect();

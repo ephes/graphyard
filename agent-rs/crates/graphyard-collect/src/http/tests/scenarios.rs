@@ -90,13 +90,16 @@ fn check_common(case: &Value, server: &Server, error: Option<&HttpError>) {
         .as_array()
         .expect("log")
         .iter()
-        .map(|line| {
+        .filter_map(|line| {
             let line = localise(line.as_str().expect("log line"), &origin);
             let parts: Vec<_> = line.split_whitespace().collect();
-            format!(
-                "Collector HTTP response: method={} status={}",
-                parts[2], parts[5]
-            )
+            // Rust logs only error statuses.
+            (parts[5].parse::<u16>().expect("status") >= 400).then(|| {
+                format!(
+                    "Collector HTTP response: method={} status={}",
+                    parts[2], parts[5]
+                )
+            })
         })
         .collect();
     assert_eq!(logs::lines(), expected_log, "log of {name}");

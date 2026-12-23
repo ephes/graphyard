@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Rust agent: log an HTTP response only when it failed (collector requests
+  with status 400 or above, InfluxDB requests outside 2xx). Successful requests
+  were 93 % of the agent's journal lines on macmini. The per-minute
+  `Metric specs:` and `Condition eval:` summaries stay. Takes effect with the
+  next `agent-rs-v…` release (after `agent-rs-v0.4.5`).
+
 - Tidy up the [health dashboard](docs/health-site.md#zeitraum-und-bedienung).
   The overview now has four cards with a pace chart and compact body values.
   Axes mark calendar boundaries, long ranges use trend lines and yearly

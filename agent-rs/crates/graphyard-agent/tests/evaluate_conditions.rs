@@ -88,13 +88,8 @@ fn a_run_without_failures_reports_the_summary_and_exits_0() {
         text(&output.stdout),
         "Condition evaluation completed (3) published=3 superseded=0.\n"
     );
-    // No startup lines; one bounded v2 transfer log per query.
-    assert_eq!(
-        text(&output.stderr),
-        "Influx HTTP response: method=POST status=200\n"
-            .to_owned()
-            .repeat(3)
-    );
+    // No startup lines; successful queries log nothing.
+    assert_eq!(text(&output.stderr), "");
     // One query per enabled condition.
     assert_eq!(server.requests(), ["POST /api/v2/query?org=o"; 3]);
     for name in ["a cpu", "b cpu", "d cpu"] {
