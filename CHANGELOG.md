@@ -158,7 +158,7 @@
   claims that an Ansible `changed_when` in ops-library parses it: ops-deploy
   `services/graphyard` discards that output.
 - Docs: README and `docs/agent-rs.md` name the Rust agent macmini runs now,
-  `agent-rs-v0.4.5` since 2026-12-01 with `agent-rs-v0.4.4` as the rollback
+  `agent-rs-v0.4.6` since 2026-12-23 with `agent-rs-v0.4.5` as the rollback
   target.
 
 - Local Grafana (`just dev`) starts through `scripts/dev_grafana.py` instead of

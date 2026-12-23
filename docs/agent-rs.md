@@ -15,8 +15,8 @@ missed two lean goals narrowly and showed explained deviations, which the
 owner accepted (PLAN.md 11.2). Release `agent-rs-v0.3.0` (the fixes of scout
 rounds 79 to 85) replaced 0.2.0 on macmini on 2026-11-12 at 15:18:42 UTC,
 release `agent-rs-v0.4.0` (scout rounds 87 to 99) replaced 0.3.0 on
-2026-11-15, and since 2026-12-01 macmini runs `agent-rs-v0.4.5` with
-`agent-rs-v0.4.4` installed as the Rust rollback target (ops-control
+2026-11-15, and since 2026-12-23 macmini runs `agent-rs-v0.4.6` with
+`agent-rs-v0.4.5` installed as the Rust rollback target (ops-control
 `inventories/prod/host_vars/macmini.yml`, `graphyard_agent_rust_version`;
 the full history is in `agent-rs/README.md`). The deployment selects the Rust binary
 through a systemd drop-in that the ops repositories add; the Python agent
@@ -183,8 +183,8 @@ switches to this command with the Python retirement (slice S15b); until then
 
 Release archives come from `agent-rs-v<version>` tags
 (built locally by `agent-rs/scripts/local_release.py`, see `agent-rs/README.md`); the
-first is `agent-rs-v0.1.0`, the one macmini runs `agent-rs-v0.4.5` (since
-2026-12-01; `agent-rs-v0.4.4` is the Rust rollback target that stays
+first is `agent-rs-v0.1.0`, the one macmini runs `agent-rs-v0.4.6` (since
+2026-12-23; `agent-rs-v0.4.5` is the Rust rollback target that stays
 installed; `agent-rs-v0.4.1` was the first release built locally,
 `agent-rs-v0.4.0` carried the fixes of scout rounds 87 to 99, `agent-rs-v0.3.0` rounds 79 to 85,
 `agent-rs-v0.2.0` added `evaluate-conditions`);

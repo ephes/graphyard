@@ -699,8 +699,10 @@ UTC). Since 2026-11-24 the deploy of ops-control `76553901` runs
 2026-11-25). Since 2026-11-26 the deploy of ops-control `ca1db46f` ran
 `agent-rs-v0.4.4` (T1 10:01:07 UTC; its 24 h gate passed on 2026-11-27).
 Since 2026-12-01 the deploy of ops-control `6f635abb` (graphyard source
-pinned to `a72ff08`) runs `agent-rs-v0.4.5` (T1 12:38:03 UTC); 0.4.4 stays
-installed as the rollback target.
+pinned to `a72ff08`) ran `agent-rs-v0.4.5` (T1 12:38:03 UTC). Since
+2026-12-23 the deploy of ops-control `734dd558` (graphyard source unchanged
+at `cdcec97`) runs `agent-rs-v0.4.6` (T1 09:36:13 UTC); 0.4.5 stays installed
+as the rollback target.
 
 | Tag | Commit | Archive sha256 |
 | --- | --- | --- |
@@ -713,6 +715,7 @@ installed as the rollback target.
 | [`agent-rs-v0.4.3`](https://github.com/ephes/graphyard/releases/tag/agent-rs-v0.4.3) | `670c01e4c5b07d1335c4b347bd0f49a2e5dc0a3f` | `00160481f04bc4a3cc893efe3e53bfa4105b746682a19329eea33dfd4bef839b` |
 | [`agent-rs-v0.4.4`](https://github.com/ephes/graphyard/releases/tag/agent-rs-v0.4.4) | `fd0423b1a5e14f1fcc5155f31cce5ec9a5efcf20` | `9edb53d6d467cdacc676d47e958a441abfaa7dd3f3a574751c2b0dd787c3dcc7` |
 | [`agent-rs-v0.4.5`](https://github.com/ephes/graphyard/releases/tag/agent-rs-v0.4.5) | `a72ff083ef712f4e2364f91d9e04590d7e57a2a4` | `97807ba2ad2bba7bba604008eed366bc6589fd62d8a00d400b204e4322751e40` |
+| [`agent-rs-v0.4.6`](https://github.com/ephes/graphyard/releases/tag/agent-rs-v0.4.6) | `c776d6bbd1e3b914c07fa64d45334e3ab2faae4e` | `d4b687bfb4c71b6b190a59d6e0b40a8eeb0cb7b002e3988410babed196790e6d` |
 
 `agent-rs-v0.1.0` (slice S10b) was checked after publishing: the downloaded
 archive matches its `.sha256` file and is byte-identical to the archive of a

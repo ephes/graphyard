@@ -1234,8 +1234,8 @@ built and published locally by `agent-rs/scripts/local_release.py` (`just rs-rel
 `just rs-release-publish`) as `agent-rs-v<version>` releases; the first is
 [`agent-rs-v0.1.0`](https://github.com/ephes/graphyard/releases/tag/agent-rs-v0.1.0),
 the one macmini runs
-[`agent-rs-v0.4.5`](https://github.com/ephes/graphyard/releases/tag/agent-rs-v0.4.5)
-(since 2026-12-01; `agent-rs-v0.4.4` stays installed for rollback;
+[`agent-rs-v0.4.6`](https://github.com/ephes/graphyard/releases/tag/agent-rs-v0.4.6)
+(since 2026-12-23; `agent-rs-v0.4.5` stays installed for rollback;
 `agent-rs-v0.4.1` was the first release built locally, `agent-rs-v0.4.0`
 carried the agent fixes of scout rounds 87 to 99, `agent-rs-v0.3.0` those of rounds 79 to 85,
 `agent-rs-v0.2.0` added `evaluate-conditions`). The
