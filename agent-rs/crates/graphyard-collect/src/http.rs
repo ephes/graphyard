@@ -3,8 +3,8 @@
 //!
 //! - [`client`]: one [`HttpClient`] per spec execution (`verify_tls`, the
 //!   httpx request headers and auth, a cookie jar, HTTP/1.1, gzip/deflate),
-//!   one [`HttpClient::send`] per hop with httpx's `HTTP Request:` log line
-//!   and redirect preparation; connections as httpcore opens them, with the
+//!   one [`HttpClient::send`] per hop with a log line (method and
+//!   status) for status 400 and above and redirect preparation; connections as httpcore opens them, with the
 //!   timeout per connect, TLS handshake and socket read/write;
 //! - [`deadline`]: the total deadline and the abandoned-lookup cap;
 //! - [`probe`]: the JSON reader, the page-probe redirect loop and automatic

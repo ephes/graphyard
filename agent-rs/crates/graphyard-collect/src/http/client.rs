@@ -6,8 +6,8 @@
 //! (TCP, then TLS), with separate timeouts for the TCP connection across
 //! all resolved addresses, the TLS handshake and each socket read and write
 //! ([`super::connect`]). No redirect is followed automatically:
-//! each hop is one [`HttpClient::send`], which logs httpx's `HTTP Request:`
-//! line and prepares the redirect request like
+//! each hop is one [`HttpClient::send`], which logs method and status
+//! when the status is 400 or above and prepares the redirect request like
 //! `Client.send(follow_redirects=False)`.
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -513,9 +513,9 @@ impl HttpClient {
     }
 
     /// `client.send(request, stream=True, follow_redirects=False)`: one
-    /// request on a new connection; logs `HTTP Request: <METHOD> <url>
-    /// "<version> <code> <reason>"` once the response headers arrived and
-    /// prepares `next_request` for a redirect.
+    /// request on a new connection; once the response headers arrived, logs
+    /// `Collector HTTP response: method=<METHOD> status=<code>` for status 400
+    /// and above and prepares `next_request` for a redirect.
     ///
     /// # Errors
     /// `UnsupportedProtocol` for a URL without scheme or host or with a

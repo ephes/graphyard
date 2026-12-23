@@ -1,6 +1,6 @@
 //! The `page_probe` and `read_json` request sequences of the fixture,
-//! replayed against a fake server: same requests, same `HTTP Request:` log
-//! lines, same result or error.
+//! replayed against a fake server: same requests, a log line for each
+//! `HTTP Request:` line with an error status, same result or error.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
