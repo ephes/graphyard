@@ -274,6 +274,7 @@ def test_private_error_and_empty_results(signed_in, site, caplog):
     site.side_effect = [
         response(""),
         response(""),
+        response(""),
         response("_time,_value\nprivate-marker,1\n"),
     ]
     assert signed_in.get("/").status_code == 200
@@ -480,6 +481,7 @@ def test_overview_and_filtered_details_use_account_only(signed_in, site):
         response(
             "_time,_value,metric\n2024-03-01T10:00:00Z,77.111111,weight_body_mass\n"
         ),
+        response(""),
         workout_csv(rows),
         workout_csv(rows),
         response(""),
@@ -603,18 +605,21 @@ def test_pagination_preserves_selection(signed_in, site):
 
 @pytest.mark.django_db
 def test_flux_window_is_local_and_bounded_before_download(signed_in, site):
-    site.side_effect = [response(""), response("")]
+    site.side_effect = [response(""), response(""), response("")]
     params = {"from": "2024-03-31", "to": "2024-03-31"}
     assert signed_in.get("/", params).status_code == 200
-    weight, training = [c.kwargs["json"]["query"] for c in site.call_args_list]
+    weight, everyday, training = [
+        c.kwargs["json"]["query"] for c in site.call_args_list
+    ]
     # 23-hour Berlin day, plus six calendar days of weight history only.
     assert "range(start: 1711321200, stop: 1711922400)" in weight
+    assert "range(start: 1711321200, stop: 1711922400)" in everyday
     assert "range(start: 1711839600, stop: 1711922400)" in training
     assert (
         signed_in.get("/training/", {"from": "invalid", "to": "2024-03-31"}).status_code
         == 400
     )
-    assert site.call_count == 2
+    assert site.call_count == 3
 
 
 def test_workout_query_streams_before_reading_next_record(site):
@@ -689,7 +694,7 @@ def test_body_cards_trends_and_links_use_only_visible_metrics(signed_in, site):
 2024-01-13T07:00:00Z,body_fat_percentage,22
 2024-01-14T07:00:00Z,body_fat_percentage,24
 """
-    site.side_effect = [response(csv), response(""), response(csv)]
+    site.side_effect = [response(csv), response(""), response(""), response(csv)]
     params = {"from": "2024-01-02", "to": "2024-01-14"}
     overview = signed_in.get("/", params)
     details = signed_in.get("/gewicht/", params)
@@ -1125,9 +1130,9 @@ def test_running_goal_and_overview_are_private(
     }
     row = dict(workout(1, 1800, 5), _time=datetime.now(data.BERLIN).isoformat())
     site.side_effect = lambda *a, **kw: (
-        response("")
-        if "health_metric" in kw["json"]["query"]
-        else workout_csv([row] if in_range(kw, row["_time"]) else [])
+        workout_csv([row] if in_range(kw, row["_time"]) else [])
+        if "health_workout" in kw["json"]["query"]
+        else response("")
     )
     page = signed_in.get("/training/")
     assert page.context["window"].key == "5y"

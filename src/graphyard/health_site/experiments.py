@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from datetime import date, datetime
 from statistics import mean
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 from django import forms
@@ -16,7 +16,8 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 
 from . import data, trend
-from .charts import Mark, chart, decimal
+from .charts import Mark, chart, decimal, whole
+from .daily import by_day
 from .dashboard import Workout, body_row
 from .trend import DAY, Span
 
@@ -39,6 +40,7 @@ IDEAS: dict[str, dict[str, Any]] = {
     "schritte": {
         "title": "Mehr Schritte",
         "what": "Nach dem Mittag- und Abendessen je 15 Minuten gehen.",
+        "steps": 8000,
     },
     "alkohol": {"title": "Kein Alkohol", "what": "Keinen Alkohol trinken."},
     "schlaf": {
@@ -59,13 +61,13 @@ IDEAS: dict[str, dict[str, Any]] = {
         "weekly": 3,
     },
 }
-# Symbol, wording and the value the next tap sends.
 MARKS = {
-    "done": ("✓", "geschafft", "0"),
-    "missed": ("–", "nicht geschafft", ""),
-    "open": ("", "noch offen", "1"),
-    "off": ("II", "Pause", ""),
-    "outside": ("", "gehört nicht zum Versuch", ""),
+    "done": ("✓", "geschafft"),
+    "missed": ("–", "nicht geschafft"),
+    "open": ("", "noch offen"),
+    "none": ("?", "keine Daten"),
+    "off": ("II", "Pause"),
+    "outside": ("", "gehört nicht zum Versuch"),
 }
 
 
@@ -99,6 +101,16 @@ class KiloField(forms.DecimalField):
         return value if value is None or isinstance(value, str) else decimal(value)
 
 
+class StepsField(forms.IntegerField):
+    widget = forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "off"})
+
+    def to_python(self, value):
+        # 8.000 means eight thousand here.
+        return super().to_python(
+            re.sub(r"[.\s]", "", value) if isinstance(value, str) else value
+        )
+
+
 class ExperimentForm(forms.Form):
     title = forms.CharField(label="Name", max_length=80)
     what = forms.CharField(
@@ -118,6 +130,12 @@ class ExperimentForm(forms.Form):
             for n in range(1, 8)
         ],
     )
+    steps = StepsField(
+        label="Schrittziel pro Tag (leer: keins), zählt automatisch",
+        min_value=500,
+        max_value=100_000,
+        required=False,
+    )
     days = forms.TypedChoiceField(label="Dauer", coerce=int, initial=56)
     start = DayField(label="Läuft seit")
 
@@ -136,6 +154,14 @@ class ExperimentForm(forms.Form):
             del self.fields["start"]
         else:
             self.fields["start"].widget.attrs["max"] = today.isoformat()
+
+    def clean_steps(self) -> int | None:
+        steps = self.cleaned_data["steps"]
+        if steps and self.cleaned_data.get("weekly"):
+            raise forms.ValidationError(
+                "Bitte entweder Trainings oder Schritte zählen lassen."
+            )
+        return steps
 
     def clean_start(self) -> date:
         start = self.cleaned_data["start"]
@@ -413,10 +439,22 @@ ACTIONS: dict[str, Callable[[AbstractBaseUser, QueryDict, date], str]] = {
 # Reading and calculating.
 
 
+class Loaded(NamedTuple):
+    daily: dict[date, float]  # Mean weights
+    sessions: list[date]
+    steps: dict[date, float]
+
+
 def load(
-    username: str, account: dict[str, str], first: date, last: date, workouts: bool
-) -> tuple[dict[date, float], list[date]] | None:
-    """Daily mean weights and workout days, or None if InfluxDB does not answer."""
+    username: str,
+    account: dict[str, str],
+    first: date,
+    last: date,
+    *,
+    workouts: bool,
+    steps: bool,
+) -> Loaded | None:
+    """None if InfluxDB does not answer."""
     try:
         with httpx.Client(trust_env=False, timeout=5) as client:
             # The parsers match the dashboard because both share cached blocks.
@@ -442,7 +480,16 @@ def load(
                 if workouts
                 else []
             )
-            return daily, [w.start.date() for w in sessions]
+            walked = (
+                data.history(
+                    client, username, account, data.DAILY, first, last, body_row
+                )
+                if steps
+                else []
+            )
+            return Loaded(
+                daily, [w.start.date() for w in sessions], by_day(walked, "step_count")
+            )
     except (httpx.HTTPError, ValueError, KeyError):
         return None
 
@@ -459,9 +506,33 @@ def blocks(experiment, breaks: list[Span], today: date) -> list[Span]:
     return result
 
 
+def counted_state(
+    experiment, day: date, today: date, steps: dict[date, float] | None
+) -> str:
+    """What a day without a tick says. Only a step goal knows more than "open"."""
+    if not experiment.steps or steps is None:
+        return "open"
+    if day not in steps:
+        # Today's first steps may not have arrived yet.
+        return "none" if day < today else "open"
+    if steps[day] >= experiment.steps:
+        return "done"
+    return "missed" if day < today else "open"
+
+
+class Tally(NamedTuple):
+    done: int
+    counted: int
+    missing: int = 0  # Days without any step data
+
+
 def tally(
-    experiment, breaks: list[Span], today: date, sessions: list[date]
-) -> tuple[int, int]:
+    experiment,
+    breaks: list[Span],
+    today: date,
+    sessions: list[date],
+    steps: dict[date, float] | None = None,
+) -> Tally:
     """How many days (or weeks with a weekly target) worked out, and of how many."""
     if experiment.weekly:
         weeks = blocks(experiment, breaks, today)
@@ -469,17 +540,22 @@ def tally(
             sum(first <= day <= last for day in sessions) >= experiment.weekly
             for first, last in weeks
         )
-        return reached, len(weeks)
+        return Tally(reached, len(weeks))
     ticks = {c.day: c.done for c in experiment.checkin_set.all()}
     last = min(experiment.end or due(experiment), today)
-    days = [
-        day
-        for i in range((last - experiment.start).days + 1)
-        if not covered(day := experiment.start + i * DAY, breaks)
-        # Today counts only after the tick. Other open days count as not done.
-        and (day < today or day in ticks)
-    ]
-    return sum(ticks.get(day, False) for day in days), len(days)
+    states = []
+    for i in range((last - experiment.start).days + 1):
+        day = experiment.start + i * DAY
+        if covered(day, breaks):
+            continue
+        state = counted_state(experiment, day, today, steps)
+        if day in ticks:
+            state = "done" if ticks[day] else "missed"
+        # Today counts only once it is decided. Other open days count as not done.
+        if day < today or state != "open":
+            states.append(state)
+    missing = states.count("none")
+    return Tally(states.count("done"), len(states) - missing, missing)
 
 
 def frequency(sessions: list[date], span: Span, breaks: list[Span]) -> str:
@@ -510,6 +586,10 @@ TEXTS = {
         "Zu selten umgesetzt: Unter 70 Prozent sagt das Gewicht nichts über den Versuch.",
         "Vielleicht war die Regel zu schwer. Eine kleinere Regel ist ein guter nächster Versuch.",
     ),
+    "zu wenige Schrittdaten": (
+        "Zu wenige Schrittdaten: An mehr als 30 Prozent der Tage fehlen sie.",
+        "Prüfe in HealthPush, ob die Schritte ankommen. Einzelne Tage aus der letzten Woche kannst du von Hand abhaken.",
+    ),
     "zu wenige Messungen im Versuch": (
         "Zu wenige Messungen im Versuch. Nötig sind drei Wochen, in denen du mindestens jeden zweiten Tag gewogen hast. Die erste Woche zählt nicht.",
         "Entscheide danach, ob es dir leichtfällt.",
@@ -527,14 +607,18 @@ def result(
     daily: dict[date, float],
     sessions: list[date],
     breaks: list[Span],
-    done: tuple[int, int],
+    done: Tally,
 ) -> dict:
     last = experiment.end or due(experiment)
     earlier = [o for o in others if o.start and o.start < experiment.start]
     span = trend.before(experiment.start, [o.start for o in earlier])
     prior = trend.slope(daily, *span, breaks)
     during = trend.slope(daily, experiment.start + trend.RUN_IN * DAY, last, breaks)
-    verdict = trend.verdict(prior, during, done[0] / done[1] if done[1] else 0)
+    verdict = trend.verdict(
+        prior, during, done.done / done.counted if done.counted else 0
+    )
+    if done.counted < trend.MIN_DONE * (done.counted + done.missing):
+        verdict = trend.Verdict("nicht erkennbar", "zu wenige Schrittdaten")
     text, hint = TEXTS[verdict.reason or verdict.word]
     context: dict[str, Any] = {
         "word": verdict.word,
@@ -646,18 +730,30 @@ def weight_context(
     return context
 
 
-def week(experiment, breaks: list[Span], today: date) -> list[dict]:
+def week(
+    experiment, breaks: list[Span], today: date, steps: dict[date, float] | None
+) -> list[dict]:
     ticks = {c.day: c.done for c in experiment.checkin_set.all()}
     days = []
     for i in range(6, -1, -1):
         day = today - i * DAY
+        tick = ticks.get(day)
+        state = counted = counted_state(experiment, day, today, steps)
+        # The value the next tap sends. Empty goes back to what was counted.
+        following = "0" if counted == "done" else "1"
         if not experiment.start <= day <= due(experiment):
             state = "outside"
         elif covered(day, breaks):
             state = "off"
-        else:
-            state = {True: "done", False: "missed", None: "open"}[ticks.get(day)]
-        mark, word, following = MARKS[state]
+        elif tick is not None:
+            state = "done" if tick else "missed"
+            following = "0" if tick and counted != "missed" else ""
+        mark, word = MARKS[state]
+        if experiment.steps and state in ("done", "missed", "open"):
+            if tick is not None:
+                word += ", von Hand"
+            elif steps and day in steps:
+                word += f", {whole(steps[day])} Schritte"
         days.append(
             {
                 "day": day,
@@ -666,6 +762,7 @@ def week(experiment, breaks: list[Span], today: date) -> list[dict]:
                 "mark": mark,
                 "word": word,
                 "next": following,
+                "hand": bool(experiment.steps) and tick is not None,
                 "tickable": tickable(experiment, day, today, breaks),
             }
         )
@@ -673,8 +770,10 @@ def week(experiment, breaks: list[Span], today: date) -> list[dict]:
 
 
 def active_context(
-    experiment, breaks: list[Span], today: date, sessions: list[date] | None
+    experiment, breaks: list[Span], today: date, loaded: Loaded | None
 ) -> dict:
+    sessions = loaded.sessions if loaded else None
+    steps = loaded.steps if loaded else None
     finished = today > due(experiment)
     context: dict[str, Any] = {
         "item": experiment,
@@ -686,13 +785,18 @@ def active_context(
         "off": next((first for first, last in breaks if first <= today <= last), None),
     }
     if not experiment.weekly:
-        context["week"] = week(experiment, breaks, today)
+        context["week"] = week(experiment, breaks, today, steps)
         context["today"] = context["week"][-1]
         context["late"] = finished and any(d["tickable"] for d in context["week"])
-    if not experiment.weekly or sessions is not None:
-        context["done"], context["counted"] = tally(
-            experiment, breaks, today, sessions or []
-        )
+    if loaded or not (experiment.weekly or experiment.steps):
+        context["tally"] = tally(experiment, breaks, today, sessions or [], steps)
+    if experiment.steps:
+        context["goal"] = whole(experiment.steps)
+        if steps and today in steps:
+            context["walked"] = {
+                "count": whole(steps[today]),
+                "percent": min(100, int(100 * steps[today] / experiment.steps)),
+            }
     if experiment.weekly and not finished and sessions is not None:
         first = today - (context["day"] - 1) % 7 * DAY
         count = sum(first <= day <= today for day in sessions)
@@ -718,16 +822,20 @@ def details(request: HttpRequest, account: dict[str, str], pk: int) -> HttpRespo
     breaks = spans(request.user, today)
     first = experiment.start - trend.WINDOW * DAY
     loaded = load(
-        request.user.get_username(), account, first, experiment.end, workouts=True
+        request.user.get_username(),
+        account,
+        first,
+        experiment.end,
+        workouts=True,
+        steps=bool(experiment.steps),
     )
     context: dict[str, Any] = {"item": experiment, "last": experiment.end}
     if loaded:
-        daily, sessions = loaded
-        done = tally(experiment, breaks, today, sessions)
+        daily, sessions, steps = loaded
+        done = tally(experiment, breaks, today, sessions, steps)
         plot = weight_plot(daily, (first, experiment.end), experiment, breaks)
         context.update(
-            done=done[0],
-            counted=done[1],
+            tally=done,
             result=result(experiment, list(owned), daily, sessions, breaks, done),
             weight={"plot": plot, "kinds": kinds(plot)},
         )
@@ -772,13 +880,13 @@ def page(
         first,
         today,
         workouts=current is not None and bool(finished or current.weekly),
+        steps=current is not None and bool(current.steps),
     )
-    daily, sessions = loaded if loaded else ({}, None)
-    active = active_context(current, breaks, today, sessions) if current else None
+    daily = loaded.daily if loaded else {}
+    active = active_context(current, breaks, today, loaded) if current else None
     if active and finished and loaded:
-        done = active["done"], active["counted"]
         active["result"] = result(
-            current, everything, daily, sessions or [], breaks, done
+            current, everything, daily, loaded.sessions, breaks, active["tally"]
         )
     saved = WeightLimit.objects.filter(owner=owner).first()
     weight = weight_context(daily, today, current, breaks, saved)
@@ -811,7 +919,8 @@ def page(
         "saved": saved,
         "queue": [e for e in everything if not e.start],
         "past": [
-            (e, None if e.weekly else tally(e, breaks, today, []))
+            # The list reads no recorded data.
+            (e, None if e.weekly or e.steps else tally(e, breaks, today, []))
             for e in sorted(everything, key=lambda e: e.start or today, reverse=True)
             if e.end
         ],

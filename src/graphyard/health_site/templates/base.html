@@ -19,6 +19,7 @@
   <nav aria-label="Seiten">
     <a href="/?{{ range_query }}" {% if page == 'overview' %}aria-current="page"{% endif %}>Übersicht</a>
     <a href="/gewicht/?{{ range_query }}" {% if page == 'weight' %}aria-current="page"{% endif %}>Körper</a>
+    <a href="/alltag/?{{ range_query }}" {% if page == 'daily' %}aria-current="page"{% endif %}>Alltag</a>
     <a href="/training/{% if explicit_range %}?{{ range_query }}{% endif %}" {% if page == 'workouts' %}aria-current="page"{% endif %}>Training</a>
     <a href="/ziele/" {% if page == "goals" %}aria-current="page"{% endif %}>Ziele</a>
     <a href="/versuche/" {% if page == "experiments" %}aria-current="page"{% endif %}>Versuche</a>

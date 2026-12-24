@@ -1,4 +1,4 @@
-"""Two fixed queries. The caller supplies only server-side configuration."""
+"""Three fixed queries. The caller supplies only server-side configuration."""
 
 import csv
 import json
@@ -25,16 +25,31 @@ BODY_UNITS = {
     "height": "cm",
     "waist_circumference": "cm",
 }
-_BODY_FILTER = " or ".join(
-    f'(r.metric == "{name}" and r.units == "{unit}")'
-    for name, unit in BODY_UNITS.items()
-)
+DAILY_UNITS = {"step_count": "count", "sleep_duration": "min"}
+
+
+def _pairs(units: dict[str, str]) -> str:
+    return " or ".join(
+        f'(r.metric == "{name}" and r.units == "{unit}")'
+        for name, unit in units.items()
+    )
+
+
 BODY = f"""
 |> filter(fn: (r) => r._measurement == "health_metric" and
-    r._field == "qty" and ({_BODY_FILTER}))
+    r._field == "qty" and ({_pairs(BODY_UNITS)}))
 |> keep(columns: ["_time", "_value", "metric", "sample_id"])
 |> group(columns: [])
 |> sort(columns: ["_time", "sample_id"])
+"""
+# One value per calendar day at noon UTC. A negative one was withdrawn.
+DAILY = f"""
+|> filter(fn: (r) => r._measurement == "health_daily" and
+    r._field == "qty" and ({_pairs(DAILY_UNITS)}))
+|> filter(fn: (r) => r._value >= 0.0)
+|> keep(columns: ["_time", "_value", "metric"])
+|> group(columns: [])
+|> sort(columns: ["_time", "metric"])
 """
 WORKOUTS = """
 |> filter(fn: (r) => r._measurement == "health_workout" and
@@ -136,8 +151,8 @@ def history[T](
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         chunks = [recent, *pool.map(read, older)]
-    if pipeline == BODY:
-        chunks.reverse()  # Flux sorts body samples ascending, workouts descending.
+    if pipeline != WORKOUTS:
+        chunks.reverse()  # Flux sorts workouts descending, all others ascending.
     return [item for chunk in chunks for item in chunk]
 
 

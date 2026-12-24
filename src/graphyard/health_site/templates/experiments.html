@@ -14,7 +14,7 @@
   {% if active.finished %}{% with item=active.item %}
   <section class="wide" id="heute">
     <div class="row"><h2>{{ item.title }}</h2><small>{{ item.start|date:"d.m.Y" }} – {{ active.due|date:"d.m.Y" }}</small></div>
-    {% if active.result %}{% include "evaluation.html" with result=active.result done=active.done counted=active.counted %}
+    {% if active.result %}{% include "evaluation.html" with result=active.result tally=active.tally %}
     {% else %}<p>Der Versuch ist zu Ende. Das Gewicht ist gerade nicht abrufbar, darum fehlt die Auswertung. Versuch es später noch einmal.</p>{% endif %}
     {% if active.late %}{% include "week.html" %}<small>Etwas vergessen? Tippe auf den Tag.</small>{% endif %}
     <form method="post">{% csrf_token %}<input type="hidden" name="action" value="finish"><input type="hidden" name="id" value="{{ item.pk }}">
@@ -34,13 +34,19 @@
       <p><b>{{ active.block.count }} von {{ item.weekly }}</b> {% if item.weekly == 1 %}Einheit{% else %}Einheiten{% endif %} bis {{ active.block.end|date:"d.m." }}, automatisch aus deinen Trainings gezählt.</p>
       <div class="progress"><progress aria-label="Einheiten in dieser Woche" max="100" value="{{ active.block.percent }}"></progress></div>
       {% else %}<p>Die Trainings sind gerade nicht abrufbar.</p>{% endif %}
+    {% elif active.goal and not active.today.hand %}
+      {% if active.today.state == "done" %}<p class="state" role="status">✓ Heute geschafft, {{ active.walked.count }} Schritte</p>
+      {% elif active.walked %}<p>Heute bisher <b>{{ active.walked.count }} von {{ active.goal }}</b> Schritten, automatisch aus Apple Health gezählt.</p>
+      <div class="progress"><progress aria-label="Schritte heute" max="100" value="{{ active.walked.percent }}"></progress></div>
+      {% elif active.tally %}<p>Ziel: {{ active.goal }} Schritte. Für heute gibt es noch keine Daten.</p>
+      {% else %}<p>Die Schritte sind gerade nicht abrufbar.</p>{% endif %}
     {% elif active.today.state == "open" %}
     <form class="check" method="post">{% csrf_token %}<input type="hidden" name="action" value="check"><input type="hidden" name="id" value="{{ item.pk }}"><input type="hidden" name="day" value="{{ today|date:'Y-m-d' }}">
       <button name="done" value="1">Heute geschafft</button><button name="done" value="0" class="quiet">Heute nicht</button></form>
     {% elif active.today.state == "done" %}<p class="state" role="status">✓ Heute geschafft</p>
     {% else %}<p class="state missed" role="status">Heute nicht geschafft. Morgen ist wieder ein Tag.</p>{% endif %}
-    {% if active.week %}{% include "week.html" %}<small>Vergessen oder vertippt? Tippe auf den Tag.</small>{% endif %}
-    <p>{% if active.counted %}Geschafft {% if item.weekly %}in{% else %}an{% endif %} <b>{{ active.done }} von {{ active.counted }}</b> {% if item.weekly %}Wochen{% else %}Tagen{% endif %} · {% endif %}läuft seit {{ item.start|date:"d.m.Y" }} · Auswertung ab {{ active.ready|date:"d.m.Y" }}</p>
+    {% if active.week %}{% include "week.html" %}<small>{% if active.goal %}Stimmt ein Tag nicht? Tippe darauf, dann gilt deine Angabe statt der gezählten Schritte.{% else %}Vergessen oder vertippt? Tippe auf den Tag.{% endif %}</small>{% endif %}
+    <p>{% if active.tally.counted %}Geschafft {% if item.weekly %}in{% else %}an{% endif %} <b>{{ active.tally.done }} von {{ active.tally.counted }}</b> {% if item.weekly %}Wochen{% else %}Tagen{% endif %} · {% endif %}{% if active.tally.missing %}{{ active.tally.missing }} {% if active.tally.missing == 1 %}Tag{% else %}Tage{% endif %} ohne Daten · {% endif %}läuft seit {{ item.start|date:"d.m.Y" }} · Auswertung ab {{ active.ready|date:"d.m.Y" }}</p>
     <details><summary>Ändern, pausieren, beenden</summary>
       <div class="actions"><a class="button" href="?bearbeiten={{ item.pk }}#neu">Bearbeiten</a>
       {% if not active.off %}<form method="post">{% csrf_token %}<input type="hidden" name="start" value="{{ today|date:'Y-m-d' }}"><button name="action" value="pause" class="quiet">Pause ab heute</button></form>{% endif %}</div>
@@ -117,7 +123,7 @@
   <details class="note"><summary>So rechnen wir</summary>
   <p><b>Richtung.</b> Wir legen eine Gerade durch die Tagesmittel der letzten acht Wochen. „Steigt“ oder „sinkt“ steht dort nur, wenn der ganze mögliche Bereich dafür spricht. „Hält“ heißt: höchstens 0,9 kg pro Monat nach oben oder unten.</p>
   <p><b>Auswertung.</b> Wir vergleichen die Gerade im Versuch mit der Gerade aus bis zu acht Wochen davor. Die ersten sieben Tage zählen nicht, weil sich zuerst vor allem Wasser verschiebt. Pausen und die sieben Tage danach zählen auch nicht. Der mögliche Bereich ist doppelt so breit wie üblich gerechnet, weil das Gewicht von heute vom Gewicht gestern abhängt. „Wirkt“ steht dort nur, wenn der ganze Bereich dafür spricht.</p>
-  <p><b>Geschafft.</b> Offene Tage zählen als nicht geschafft, der heutige erst nach dem Tippen. Bei Trainings zählen nur volle Wochen ab dem Start. Unter 70 Prozent gibt es kein Urteil.</p>
+  <p><b>Geschafft.</b> Offene Tage zählen als nicht geschafft, der heutige erst nach dem Tippen. Bei Trainings zählen nur volle Wochen ab dem Start. Mit Schrittziel zählt jeder Tag von selbst, sobald die Schritte reichen. Was du antippst, geht vor. Tage ohne Daten zählen nicht mit. Unter 70 Prozent gibt es kein Urteil.</p>
   <p><b>Was die Seite nicht weiß.</b> Sie sieht nur, was sich gleichzeitig geändert hat, nicht warum.</p></details>
 </section>
 {% endblock %}

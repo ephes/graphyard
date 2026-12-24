@@ -19,6 +19,18 @@ def decimal(value: float, *, signed: bool = False) -> str:
     return german(f"{value:+,.1f}" if signed else f"{value:,.1f}")
 
 
+def whole(value: float, *, signed: bool = False) -> str:
+    count = round(value)
+    return german(f"{count:+,}" if signed and count else f"{count:,}")
+
+
+def hours(value: float, *, signed: bool = False) -> str:
+    """7.2 hours become 7:12."""
+    hour, minute = divmod(abs(round(value * 60)), 60)
+    prefix = ("+" if value > 0 else "−") if signed and hour + minute else ""
+    return f"{prefix}{hour}:{minute:02}"
+
+
 def total(value: float) -> str:
     return german(f"{value:,.0f}") if value >= 1000 else decimal(value)
 

@@ -34,7 +34,7 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     destination = request.GET.get("next")
     next_page = (
         destination
-        if destination in map(reverse, ("workouts", "goals", "experiments"))
+        if destination in map(reverse, ("daily", "workouts", "goals", "experiments"))
         else ""
     )
     return render(
@@ -64,7 +64,9 @@ def dashboard(
             return experiments.page(request, account, pk)
         if request.method == "POST":
             return HttpResponseNotAllowed(["GET", "HEAD"])
-        goal = goals.running_target(request) if page != "weight" else None
+        goal = (
+            goals.running_target(request) if page in ("overview", "workouts") else None
+        )
         context = reports.context(username, account, request.GET, page, goal)
         return render(
             request,
@@ -82,6 +84,7 @@ urlpatterns = [
     path("logout/", LogoutView.as_view(), name="logout"),
     path("", dashboard, name="overview"),
     path("gewicht/", dashboard, {"page": "weight"}, name="weight"),
+    path("alltag/", dashboard, {"page": "daily"}, name="daily"),
     path("ziele/", dashboard, {"page": "goals"}, name="goals"),
     path("versuche/", dashboard, {"page": "experiments"}, name="experiments"),
     path("versuche/<int:pk>/", dashboard, {"page": "experiments"}, name="experiment"),

@@ -33,6 +33,17 @@
     {% endfor %}</div>
     {% else %}<p>Keine Einheiten im Zeitraum.</p><a href="/training/?range=all">Alle Trainings</a>{% endif %}
   </section>
+  {% for metric in daily %}
+  <section>
+    <div class="row"><h2>{{ metric.title }}</h2><a href="/alltag/?{{ range_query }}#{{ metric.key }}">Verlauf →</a></div>
+    {% if metric.plot %}
+    <div class="big">{{ metric.latest }}{% if metric.unit != metric.title %} <small>{{ metric.unit }}</small>{% endif %}</div>
+    <p>{% if metric.key == "sleep_duration" %}Nacht auf {% endif %}{{ metric.last|date:"d.m.Y" }} · 7-Tage-Mittel {{ metric.trend }}{% if metric.unit != metric.title %} {{ metric.unit }}{% endif %}{% if metric.today %} · heute bisher {{ metric.today }}{% endif %}</p>
+    {% include "chart.html" with plot=metric.plot title=metric.title %}
+    {% elif metric.today %}<p>Heute bisher {{ metric.today }}. Sonst keine Daten im Zeitraum.</p>
+    {% else %}<p>Keine Daten im Zeitraum.</p>{% endif %}
+  </section>
+  {% endfor %}
   {% if composition %}
   <section>
     <div class="row"><h2>Körperwerte</h2><a href="/gewicht/?{{ range_query }}">Details →</a></div>

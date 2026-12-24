@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Alltag · Gesundheit{% endblock %}
+{% block heading %}Alltag{% endblock %}
+{% block content %}
+<div class="cards body">
+{% for metric in daily %}
+<section id="{{ metric.key }}">
+  <div class="row"><h2>{{ metric.title }}</h2>{% if metric.today %}<small>Heute bisher {{ metric.today }}</small>{% endif %}</div>
+  {% if metric.plot %}
+  <div class="stats">
+    <div class="stat main">{% if metric.key == "sleep_duration" %}Nacht auf {{ metric.last|date:"d.m.Y" }}{% else %}{{ metric.last|date:"d.m.Y" }}{% endif %}<strong>{{ metric.latest }} <small>{{ metric.unit }}</small></strong></div>
+    <div class="stat">7-Tage-Mittel<strong>{{ metric.trend }} <small>{{ metric.unit }}</small></strong></div>
+    <div class="stat">Im Zeitraum<strong>{% if metric.change %}{{ metric.change }} <small>{{ metric.unit }}</small>{% else %}–{% endif %}</strong></div>
+    <div class="stat">{{ metric.rate_label }}<strong>{% if metric.rate %}{{ metric.rate }} <small>{{ metric.unit }}</small>{% else %}–{% endif %}</strong></div>
+  </div>
+  <div class="legend"><span class="line">7-Tage-Mittel{% if metric.step > 1 %}, je {{ metric.step }} Tage zusammengefasst{% endif %}</span>{% if metric.step == 1 %}<span>{% if metric.key == "sleep_duration" %}Nächte{% else %}Tage{% endif %}</span>{% endif %}</div>
+  {% include "chart.html" with plot=metric.plot title=metric.title %}
+  <h3>Mittel pro {{ metric.period }}</h3>
+  {% include "chart.html" with plot=metric.averages title=metric.title|add:" im Mittel" %}
+  <p>{{ metric.low }} bis {{ metric.high }} {{ metric.unit }} · {{ metric.count }} {% if metric.samples|length == 1 %}Tag{% else %}Tage{% endif %} mit Daten</p>
+  {% else %}<p>{% if metric.today %}Sonst keine{% else %}Keine{% endif %} Daten im Zeitraum.</p>{% endif %}
+</section>
+{% endfor %}
+</div>
+{% if details.object_list %}
+<section id="details">
+  <h2>Tage</h2>
+  <div class="scroll" tabindex="0" role="group" aria-label="Tabelle der Tage"><table>
+    <thead><tr><th>Tag</th>{% for metric in daily %}<th>{{ metric.title }}{% if metric.unit != metric.title %} <small>{{ metric.unit }}</small>{% endif %}</th>{% endfor %}</tr></thead>
+    <tbody>{% for day,values in details %}<tr><td>{{ day|date:"d.m.Y" }}</td>{% for value in values %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  {% include "pager.html" %}
+</section>
+{% endif %}
+<section>
+  <details class="note"><summary>So rechnen wir</summary>
+  <p><b>Schritte.</b> HealthPush sendet die Tagessumme aus Apple Health. iPhone und Uhr zählen dort nicht doppelt. Der heutige Tag geht erst morgen in Mittel und Trend ein.</p>
+  <p><b>Schlaf.</b> Die geschlafene Zeit ohne Wachphasen, bei mehreren Quellen zählt jede Minute einmal. Sie gehört zum Tag des Aufwachens: Was ab 18 Uhr beginnt, zählt zum nächsten Tag.</p>
+  <p><b>Trend.</b> Das Mittel aus dem Tag und den sechs vorherigen Kalendertagen. Tage ohne Daten zählen nirgends mit, auch nicht als null. {% if daily.0.pause %}Nach mehr als {{ daily.0.pause }} Tagen ohne Daten setzt die Linie neu an.{% endif %}</p>
+  </details>
+</section>
+{% endblock %}

@@ -25,8 +25,10 @@ class Experiment(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     title = models.CharField(max_length=80)
     what = models.CharField(max_length=300, blank=True)
-    # Empty: tick every day. Otherwise the recorded workouts per week count.
+    # Both empty: tick every day. Otherwise the recorded workouts per week or
+    # the steps of each day count.
     weekly = models.PositiveSmallIntegerField(null=True)
+    steps = models.PositiveIntegerField(null=True)
     days = models.PositiveSmallIntegerField(default=56)
     position = models.PositiveIntegerField(default=0)
     start = models.DateField(null=True)

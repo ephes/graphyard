@@ -57,7 +57,7 @@ def alice(client, django_user_model, tables, site, today):
 @pytest.fixture
 def samples(monkeypatch):
     """Replace InfluxDB. The list of read spans shows how often it was asked."""
-    rows = {data.BODY: [], data.WORKOUTS: []}
+    rows = {data.BODY: [], data.WORKOUTS: [], data.DAILY: []}
     calls = []
 
     def query(client, account, pipeline, start, end):
@@ -69,7 +69,7 @@ def samples(monkeypatch):
 
     monkeypatch.setattr(data, "query", query)
 
-    def fill(weights=None, workouts=()):
+    def fill(weights=None, workouts=(), steps=None):
         rows[data.BODY] = [
             {"_time": f"{day}T06:00:00Z", "metric": metric, "_value": str(value)}
             for day, kg in sorted((weights or {}).items())
@@ -78,6 +78,11 @@ def samples(monkeypatch):
         rows[data.WORKOUTS] = [
             {"_time": f"{day}T09:00:00Z", "name": "Running", "duration": "1800"}
             for day in sorted(workouts, reverse=True)
+        ]
+        rows[data.DAILY] = [
+            {"_time": f"{day}T12:00:00Z", "metric": metric, "_value": str(value)}
+            for day, count in sorted((steps or {}).items())
+            for metric, value in (("sleep_duration", 420), ("step_count", count))
         ]
         return calls
 
@@ -382,7 +387,7 @@ def test_break_hides_days_everywhere(client, alice, tables, samples):
     page = client.get(PATH)
     active = page.context["active"]
     # 21 days before the break count, 20 of them have a tick.
-    assert (active["done"], active["counted"]) == (20, 21)
+    assert active["tally"][:2] == (20, 21)
     assert active["off"] == TODAY - 2 * DAY
     assert b"Heute geschafft</button>" not in page.content
     assert "off" in page.context["weight"]["kinds"]
@@ -444,7 +449,7 @@ def test_weekly_target_counts_workouts(client, alice, tables, samples):
     item = run(tables, alice, weekly=3)
     page = client.get(PATH)
     active = page.context["active"]
-    assert (active["done"], active["counted"]) == (2, 3)
+    assert active["tally"][:2] == (2, 3)
     assert active["block"] == {
         "count": 2,
         "end": START + 27 * DAY,
@@ -456,13 +461,107 @@ def test_weekly_target_counts_workouts(client, alice, tables, samples):
     trip = START + 8 * DAY
     tables.Break.objects.create(owner=alice, start=trip, end=trip)
     active = client.get(PATH).context["active"]
-    assert (active["done"], active["counted"]) == (2, 2)
+    assert active["tally"][:2] == (2, 2)
     # A break in the running block removes its target, also after the break.
     trip = START + 22 * DAY
     tables.Break.objects.create(owner=alice, start=trip, end=trip)
     page = client.get(PATH)
     assert page.context["active"]["block"]["off"]
     assert "zählt wegen einer Pause nicht" in page.content.decode()
+
+
+def test_step_goal_counts_by_itself_and_a_tap_overrides(client, alice, tables, samples):
+    steps = {START + i * DAY: 9000 for i in range(21)}
+    steps |= {TODAY - 2 * DAY: 7999, TODAY - DAY: 8000, TODAY: 3210}
+    del steps[TODAY - 4 * DAY]
+    calls = samples(steps=steps)
+    item = run(tables, alice, steps=8000)
+
+    def view():
+        page = client.get(PATH)
+        active = page.context["active"]
+        return page.content.decode(), active, [d["state"] for d in active["week"]]
+
+    html, active, states = view()
+    assert states == ["done", "done", "none", "done", "missed", "done", "open"]
+    # Today does not count yet, the day without data never does.
+    assert active["tally"] == (21, 22, 1)
+    assert "3.210 von 8.000" in html and "1 Tag ohne Daten" in html
+    assert "keine Daten" in html and "7.999 Schritte" in html
+
+    def tap(index):
+        day = view()[1]["week"][index]
+        calls.clear()
+        assert (
+            post(client, "check", id=item.pk, day=day["day"], done=day["next"])
+        ).status_code == 302
+        assert not calls  # Ticking never waits for InfluxDB.
+        html, active, states = view()
+        return states[index], active["week"][index]["hand"]
+
+    # Missed: one tap overrides, the next one goes back to the counted steps.
+    assert tap(4) == ("done", True) and "geschafft, von Hand" in view()[0]
+    assert tap(4) == ("missed", False)
+    assert tap(5) == ("missed", True)
+    assert tap(5) == ("done", False)
+    # Without data both answers are possible.
+    assert [tap(2) for _ in range(3)] == [
+        ("done", True),
+        ("missed", True),
+        ("none", False),
+    ]
+    samples(steps=steps | {TODAY: 8000})
+    html, active, states = view()
+    assert states[-1] == "done" and active["tally"] == (22, 23, 1)
+    assert "Heute geschafft, 8.000 Schritte" in html
+
+
+def test_step_goal_without_influx_or_data(client, alice, tables, samples, monkeypatch):
+    samples()
+    item = run(tables, alice, steps=8000)
+    page = client.get(PATH)
+    assert page.context["active"]["tally"] == (0, 0, 23)
+    assert "Für heute gibt es noch keine Daten" in page.content.decode()
+
+    def offline(*args):
+        raise httpx.ConnectError("synthetic")
+
+    monkeypatch.setattr(data, "query", offline)
+    page = client.get(PATH)
+    assert "Die Schritte sind gerade nicht abrufbar" in page.content.decode()
+    assert "tally" not in page.context["active"]
+    assert post(client, "check", id=item.pk, day=TODAY, done="1").status_code == 302
+
+
+@pytest.mark.parametrize(
+    "missing,reason", [(0, "wirkt"), (16, "wirkt"), (17, "Zu wenige Schrittdaten")]
+)
+def test_missing_steps_are_not_misses(
+    client, alice, tables, samples, today, missing, reason
+):
+    weights = line(START - 60 * DAY, 60, 80, 0.4)
+    weights |= line(START, 56, 83, -0.4)
+    steps = {START + i * DAY: 9000 for i in range(missing, 56)}
+    samples(weights, steps=steps)
+    item = run(tables, alice, steps=8000)
+    today(START + 56 * DAY)
+    result = client.get(PATH).context["active"]["result"]
+    assert reason in (result["word"], result["text"][: len(reason)])
+    assert post(client, "finish", id=item.pk, kept="1").status_code == 302
+    page = client.get(f"{PATH}{item.pk}/")
+    assert page.context["tally"] == (56 - missing, 56 - missing, missing)
+    assert ("ohne Daten" in page.content.decode()) == bool(missing)
+
+
+def test_step_goal_form(client, alice, tables, samples):
+    samples()
+    idea = client.get(PATH, {"idee": "schritte"})
+    assert idea.context["form"]["steps"].value() == 8000
+    fields = {"title": "Walk", "days": "56"}
+    for bad in ({"steps": "8"}, {"steps": "x"}, {"steps": "9000", "weekly": "3"}):
+        assert post(client, "save", **fields, **bad).status_code == 400
+    assert post(client, "save", steps="10.000", **fields).status_code == 302
+    assert tables.Experiment.objects.get().steps == 10_000
 
 
 def test_templates_and_editing(client, alice, tables, samples):

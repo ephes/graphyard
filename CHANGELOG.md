@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Show daily steps and sleep on the health dashboard: two cards on the overview
+  and [`/alltag/`](docs/health-site.md#alltag) with days, weekly means and the
+  trend. Days without data say so and never count as zero. An experiment can
+  have a daily step goal that counts by itself, a tap still overrides a day.
+  Run the health database migration `0003_experiment_steps` (one new empty
+  column) before the restart.
+
+- The health export receiver accepts `data.daily`: one replaceable value per
+  metric and calendar day, stored as `health_daily`. Repeated uploads change
+  nothing, corrections replace the value and `null` withdraws it. Existing
+  exports are unchanged. See the
+  [data format](docs/health-auto-export.md#betrieb-und-datenformat).
+
 - Try one change at a time on the health dashboard under
   [`/versuche/`](docs/health-site.md#versuche): plan experiments from general
   templates, tick each day with one tap (also when InfluxDB is down), add

@@ -56,6 +56,21 @@ und [JSON-Format](https://help.healthyapps.dev/en/health-auto-export/export-form
   etwa mit `group(columns: ["metric", "units", "_field"])`. `health_workout` verwendet die Startzeit und
   die Workout-ID, bei älteren Exporten ersatzweise eine Kennung aus Name
   und Zeitraum. InfluxDB aktualisiert Punkte mit derselben Identität.
+- Neben `metrics` und `workouts` nimmt der Empfänger unter `data.daily`
+  Tageswerte an. Sie gehören zu einem Kalendertag statt zu einem Zeitpunkt.
+
+  ```json
+  {"data": {"daily": [{"name": "step_count", "units": "count", "data": [
+    {"date": "2026-01-03", "qty": 8123}, {"date": "2026-01-04", "qty": null}]}]}}
+  ```
+
+  `health_daily` hat nur die Tags `metric` und `units`, das Feld `qty` und als
+  Zeit 12 Uhr UTC des Tages. Dieser Zeitpunkt liegt in Europe/Berlin immer am
+  selben Kalendertag. Erneutes Senden überschreibt den Tag, eine Korrektur
+  ersetzt ihn. `null` zieht einen Wert zurück. InfluxDB kann eine Zahl nicht
+  durch null ersetzen, deshalb steht dort dann −1. Abfragen müssen negative
+  Werte ausschließen. Negative Zahlen im Export lehnt der Empfänger ab.
+  HealthPush sendet `step_count` in `count` und `sleep_duration` in `min`.
 - Gängige numerische Messfelder stehen direkt als Float zur Verfügung,
   darunter `qty`, `min`, `avg` und `max`. Workouts haben die Felder
   `name` und `duration` in Sekunden. Das vollständige Sample oder Workout

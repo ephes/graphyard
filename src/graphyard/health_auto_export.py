@@ -1,6 +1,6 @@
 """Private, write-only REST receiver for Health Auto Export JSON."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from hmac import compare_digest
 import json
@@ -25,6 +25,8 @@ HEALTH_BUCKET = "graphyard_health"
 HEALTH_WRITE_TIMEOUT_SECONDS = WRITE_TOTAL_TIMEOUT_SECONDS
 # InfluxDB 2 limits a string field to 64 KiB. Canonical JSON is ASCII.
 RECORD_FIELD_SIZE = 32 * 1024
+# Replaces a daily value that no longer exists in Apple Health.
+NO_DAILY_VALUE = -1
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 SAMPLE_TIME_KEYS = (
     "date",
@@ -146,6 +148,33 @@ def _metric_points(metric: dict[str, Any]) -> list[Point]:
     return points
 
 
+def _daily_points(metric: dict[str, Any]) -> list[Point]:
+    """One replaceable value per calendar day. The latest export wins."""
+    name = _tag_text(metric["name"])
+    units = _tag_text(metric["units"])
+    points = []
+    for item in _array(metric["data"]):
+        entry = _object(item)
+        day = _tag_text(entry["date"])
+        if date.fromisoformat(day).isoformat() != day:
+            raise ValueError
+        qty = entry["qty"]
+        if qty is None:
+            # InfluxDB cannot store null over a number.
+            qty = NO_DAILY_VALUE
+        elif type(qty) not in (int, float) or qty < 0:
+            raise ValueError
+        points.append(
+            Point("health_daily")
+            .tag("metric", name)
+            .tag("units", units)
+            .field("qty", _finite_number(str(qty)))
+            # Noon stays on the same calendar day in every European time zone.
+            .time(_timestamp(f"{day}T12:00:00+00:00"))
+        )
+    return points
+
+
 def _workout_point(workout: dict[str, Any]) -> Point:
     name = _tag_text(workout["name"])
     start = _timestamp(workout["start"])
@@ -177,11 +206,13 @@ def _decode_points(body: bytes) -> list[Point]:
         object_pairs_hook=_unique_object,
     )
     data = _object(_object(export)["data"])
-    if data.keys() - {"metrics", "workouts"}:
+    if data.keys() - {"metrics", "workouts", "daily"}:
         raise ValueError
     points = []
     for metric in _array(data.get("metrics", [])):
         points.extend(_metric_points(_object(metric)))
+    for metric in _array(data.get("daily", [])):
+        points.extend(_daily_points(_object(metric)))
     points.extend(
         _workout_point(_object(workout)) for workout in _array(data.get("workouts", []))
     )

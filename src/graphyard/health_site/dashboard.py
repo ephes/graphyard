@@ -1,6 +1,7 @@
 """Calendar-based summaries for the private dashboard."""
 
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
@@ -120,7 +121,10 @@ def body_context(rows: list[dict[str, str]], window: Period) -> list[dict]:
 
 
 def measurement_context(
-    samples: list[tuple[datetime, float]], window: Period, unit: str
+    samples: list[tuple[datetime, float]],
+    window: Period,
+    unit: str,
+    show: Callable[..., str] = decimal,
 ) -> dict:
     by_day: dict[date, list[float]] = defaultdict(list)
     for when, value in samples:
@@ -174,7 +178,7 @@ def measurement_context(
                     Mark(
                         last,
                         value,
-                        f"{last:%d.%m.%Y} · {decimal(value)} {unit} · Trend {decimal(trend[last])} {unit}",
+                        f"{last:%d.%m.%Y} · {show(value)} {unit} · Trend {show(trend[last])} {unit}",
                         trend[last] if i == 0 else None,
                         gap,
                     )
@@ -186,7 +190,7 @@ def measurement_context(
                 Mark(
                     first + (last - first) // 2,
                     avg,
-                    f"{first:%d.%m.%y} – {last:%d.%m.%y} · Ø {decimal(avg)} {unit} · Ø Trend {decimal(smoothed)} {unit}",
+                    f"{first:%d.%m.%y} – {last:%d.%m.%y} · Ø {show(avg)} {unit} · Ø Trend {show(smoothed)} {unit}",
                     smoothed,
                     gap,
                 )
@@ -196,18 +200,18 @@ def measurement_context(
         "plot": chart(marks, window.start, window.end, unit, line_only=step > 1),
         "step": step,
         "pause": pause.days,
-        "samples": [(t, decimal(v)) for t, v in reversed(selected)],
+        "samples": [(t, show(v)) for t, v in reversed(selected)],
         "count": german(f"{len(selected):,}"),
-        "latest": decimal(values[-1]),
+        "latest": show(values[-1]),
         "last": end,
-        "trend": decimal(trend[end]),
-        "change": decimal(change, signed=True) if end > start else None,
+        "trend": show(trend[end]),
+        "change": show(change, signed=True) if end > start else None,
         "rate_label": rate_label,
-        "rate": decimal(change * rate_days / (end - start).days, signed=True)
+        "rate": show(change * rate_days / (end - start).days, signed=True)
         if end > start
         else None,
-        "low": decimal(min(values)),
-        "high": decimal(max(values)),
+        "low": show(min(values)),
+        "high": show(max(values)),
     }
 
 
@@ -543,6 +547,8 @@ def workout_context(
 def context(
     username: str, account: dict[str, str], params, page: str, goal: int | None = None
 ) -> dict:
+    from . import daily  # Builds on the functions above.
+
     today = datetime.now(data.BERLIN).date()
     try:
         window = period(
@@ -551,19 +557,26 @@ def context(
     except ValueError:
         return {"invalid": True, "page": page}
     measurements: list[dict[str, str]] = []
+    everyday: list[dict[str, str]] = []
     workouts: list[Workout] = []
     with httpx.Client(trust_env=False, timeout=30) as client:
-        if page != "workouts":
-            measurements = data.history(
+
+        def values(pipeline: str) -> list[dict[str, str]]:
+            return data.history(
                 client,
                 username,
                 account,
-                data.BODY,
+                pipeline,
                 window.start - 6 * DAY,
                 window.end,
                 body_row,
             )
-        if page != "weight":
+
+        if page in ("overview", "weight"):
+            measurements = values(data.BODY)
+        if page in ("overview", "daily"):
+            everyday = values(data.DAILY)
+        if page in ("overview", "workouts"):
             start = window.start
             if page == "workouts" and window.key != "all":
                 start = min(
@@ -582,7 +595,7 @@ def context(
     if window.key == "all":
         first = min(
             [today]
-            + [data.local(r["_time"]).date() for r in measurements]
+            + [data.local(r["_time"]).date() for r in measurements + everyday]
             + [w.start.date() for w in workouts]
         )
         window = Period(first, today, "all")
@@ -597,6 +610,8 @@ def context(
     rows = training.get("workouts", [])
     if page == "weight":
         rows = measurement_rows(body)
+    elif page == "daily":
+        rows = daily.table(everyday, window, today)
     return {
         "page": page,
         "window": window,
@@ -605,6 +620,7 @@ def context(
         "body": body,
         "weight": next((m for m in body if m["key"] == "weight_body_mass"), None),
         "composition": [m for m in body if m["key"] != "weight_body_mass"],
+        "daily": daily.context(everyday, window, today),
         "training": training,
         "range_query": urlencode(window.params()),
         "explicit_range": "range" in params or window.key == "custom",

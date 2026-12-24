@@ -25,6 +25,7 @@ h1,h2,h3,p,figure { margin:0 }
 h1,.big { font-size:clamp(1.9rem,4vw,2.45rem); letter-spacing:-.025em; line-height:1.25; font-weight:690 }
 h2 { font-size:1.23rem; letter-spacing:-.025em }
 h3 { font-size:1rem }
+figure + h3 { margin-top:1.6rem }
 .ranges { padding:.24rem; background:#e6edef; flex-wrap:nowrap }
 .ranges,.sports { border-radius:.8rem }
 .ranges a { flex:auto; text-align:center; white-space:nowrap }
@@ -152,6 +153,8 @@ th small { font-size:.8rem; font-weight:400 }
 .days i { display:grid; place-items:center; width:2rem; height:2rem; border-radius:50%; border:1.5px dashed #a9bac2; font-style:normal; font-size:1rem; line-height:1 }
 .days .done i { background:var(--accent); border:none; color:white }
 .days .missed i { border:1.5px solid #a9bac2; color:var(--muted) }
+.days .none i { border:1.5px dotted #a9bac2; font-size:.85rem }
+.days .hand i { outline:2px solid var(--ink); outline-offset:1px }
 .days .off i { border:none; background:#eef2f4 }
 .days .outside { opacity:.45 }
 .days [aria-current] { color:var(--ink); font-weight:700 }
@@ -197,5 +200,6 @@ section > .note:first-child { margin-top:0 }
   .experiments > #gewicht { grid-column:2; grid-row:span 3 }
   .experiments .plot { height:17rem }
 }
-@media(max-width:46rem) { .experiments .plot { height:11rem } nav a { font-size:.86rem } }
-@media(max-width:23rem) { nav { gap:0 } nav a { font-size:.8rem; padding-inline:.15rem } }
+@media(max-width:46rem) { .experiments .plot { height:11rem } nav { gap:0; flex-wrap:nowrap } nav a { font-size:.86rem } }
+@media(max-width:25rem) { nav a { font-size:.8rem; padding-inline:.15rem } }
+@media(max-width:21rem) { nav a { font-size:.74rem; padding-inline:.1rem } }

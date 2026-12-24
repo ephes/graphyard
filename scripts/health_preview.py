@@ -23,7 +23,8 @@ def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
         start = today - age * day
         rng = random.Random(seed)
         water = 0.0
-        fixtures["body"][:] = fixtures["workouts"][:] = []
+        for rows in ("body", "workouts", "daily"):
+            fixtures[rows][:] = []
         for offset in range(-more.get("history", 70), age + 1):
             when = start + offset * day
             water = 0.6 * water + rng.gauss(0, 0.34)
@@ -34,6 +35,15 @@ def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
                         "_time": f"{when}T06:00:00Z",
                         "metric": "weight_body_mass",
                         "_value": str(level + water + rng.gauss(0, 0.4)),
+                    }
+                )
+            if offset not in (age - 4, age - 11):
+                walked = 2310 if offset == age else rng.randrange(6500, 12500)
+                fixtures["daily"].append(
+                    {
+                        "_time": f"{when}T12:00:00Z",
+                        "metric": "step_count",
+                        "_value": str(walked),
                     }
                 )
             if when.weekday() in (1, 3, 5):
@@ -60,8 +70,11 @@ def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
                 start=start,
                 days=days,
                 weekly=more.get("weekly"),
+                steps=more.get("steps"),
             )
-            if not current.weekly:
+            if current.steps:
+                current.checkin_set.create(day=today - 2 * day, done=True)
+            elif not current.weekly:
                 for i in range(min(age + more.get("ticked", 0), days)):
                     current.checkin_set.create(
                         day=start + i * day, done=i % more.get("miss", 6) != 3
@@ -104,12 +117,14 @@ def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
     shoot("done", limit=77, ticked=1, shows="✓ Heute geschafft")
     shoot("break", limit=77, off=True, shows="Diese Tage zählen nicht")
     shoot("weekly", weekly=3, shows="automatisch aus deinen Trainings")
+    shoot("steps", steps=8000, shows="automatisch aus Apple Health gezählt")
     shoot("limit", slopes=(0.2, 0.35), limit=75, shows="Zeit zum Gegensteuern")
     shoot("edit", query="edit", shows="Mit allen Häkchen löschen")
     ended = {"age": 56, "limit": 78}
     shoot("works", slopes=(0.25, -0.05), seed=6, **ended, shows=">wirkt<")
     shoot("unclear", slopes=(0.2, 0.08), seed=4, **ended, shows=">nicht erkennbar<")
     shoot("no-effect", slopes=(0.05, 0.08), seed=7, **ended, shows=">wirkt nicht<")
+    shoot("steps-result", steps=7000, **ended, shows="ohne Daten")
     shoot("short", miss=4, age=30, days=28, shows="Weniger als sieben Wochen")
     shoot("past", query="past", age=2, history=200, shows="Alle Versuche")
     shoot("template", path="?idee=training", shows="Dreimal Training")
@@ -145,9 +160,23 @@ def pages() -> dict[str, str]:
     client.force_login(user)
     today = datetime.now(ZoneInfo("Europe/Berlin")).date()
     rng = random.Random(17)
-    body, workouts = [], []
+    body, workouts, everyday = [], [], []
     for age in reversed(range(4383)):
         day = today - timedelta(days=age)
+        if age not in (3, 9) and not 200 < age < 215:
+            night = 432 + 40 * math.sin(age / 90) + rng.gauss(0, 45)
+            walked = 7800 + 1500 * math.sin(age / 130) + rng.gauss(0, 2600)
+            for metric, value in (
+                ("sleep_duration", round(night)),
+                ("step_count", 2310 if age == 0 else max(400, round(walked))),
+            ):
+                everyday.append(
+                    {
+                        "_time": f"{day}T12:00:00Z",
+                        "_value": str(value),
+                        "metric": metric,
+                    }
+                )
         if 1100 < age < 1310 or 32 < age < 45:
             continue
         if rng.random() > 0.14:
@@ -186,12 +215,18 @@ def pages() -> dict[str, str]:
                     "record_0": json.dumps(record),
                 }
             )
-    fixtures = {"body": body, "workouts": workouts[::-1], "offline": False}
+    fixtures = {
+        "body": body,
+        "workouts": workouts[::-1],
+        "daily": everyday,
+        "offline": False,
+    }
+    names = {data.BODY: "body", data.WORKOUTS: "workouts", data.DAILY: "daily"}
 
     def query(client, account, pipeline, start, end):
         if fixtures["offline"]:
             raise httpx.ConnectError("synthetic")
-        for row in fixtures["body" if pipeline == data.BODY else "workouts"]:
+        for row in fixtures[names[pipeline]]:
             if start <= data.local(row["_time"]).date() <= end:
                 yield row
 
@@ -215,6 +250,8 @@ def pages() -> dict[str, str]:
             "overview": "/",
             "weight": "/gewicht/",
             "history": "/gewicht/?range=all",
+            "daily": "/alltag/",
+            "daily-history": "/alltag/?range=5y",
             "training": "/training/",
             "running": "/training/?range=90&sport=" + dashboard.sport_key("Running"),
             "strength": "/training/?sport="
@@ -237,7 +274,13 @@ def pages() -> dict[str, str]:
                     b"Fettmasse" in response.content
                     and b"Fettfreie Masse" in response.content
                 )
+            if key == "daily":
+                assert "keine Daten" in response.content.decode()
             result[key] = response.content.decode()
+        everyday.clear()
+        response = client.get("/", secure=True)
+        assert "Keine Daten im Zeitraum" in response.content.decode()
+        result["overview-without-daily"] = response.content.decode()
         result |= experiment_pages(client, user, today, fixtures)
     return result
 

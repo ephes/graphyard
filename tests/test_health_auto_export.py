@@ -166,6 +166,24 @@ def test_access_requires_configured_dedicated_bearer(client, settings, writes):
         },
         '{"data":{"metrics":[{"name":"body_mass","data":[{"date":"2026-01-03T13:15:16Z","qty":NaN}]}]}}',
         '{"data":{"metrics":[{"name":"body_mass","data":[{"date":"2026-01-03T13:15:16Z","qty":1e999}]}]}}',
+        *(
+            {
+                "data": {
+                    "daily": [{"name": "step_count", "units": "count", "data": [entry]}]
+                }
+            }
+            for entry in (
+                {"date": "2026-02-30", "qty": 1},
+                {"date": "2026-1-3", "qty": 1},
+                {"date": "20260103", "qty": 1},
+                {"date": DATE, "qty": 1},
+                {"date": 20260103, "qty": 1},
+                {"date": "2026-01-03"},
+                {"date": "2026-01-03", "qty": -1},
+                {"date": "2026-01-03", "qty": True},
+                {"date": "2026-01-03", "qty": "1"},
+            )
+        ),
     ],
 )
 def test_malformed_exports_do_not_write(client, writes, payload):
@@ -273,3 +291,25 @@ def test_healthpush_body_samples_preserve_metric_unit_and_quantity(client, write
         assert f"qty={value}," in line and line.rstrip().endswith(
             " 1767446116000000000"
         )
+
+
+def test_daily_values_are_replaced_by_calendar_day(client, writes):
+    def send(*values):
+        days = [
+            {"date": date, "qty": qty}
+            for date, qty in zip(("2026-03-28", "2026-03-29"), values, strict=True)
+        ]
+        metric = {"name": "step_count", "units": "count", "data": days}
+        assert push(client, {"data": {"daily": [metric]}}).status_code == 204
+        return writes[-1][1].splitlines()
+
+    first = send(8123, 0)
+    # One key per day, also across the change to daylight saving time.
+    key = "health_daily,metric=step_count,units=count qty="
+    assert first == [key + "8123 1774699200000000000", key + "0 1774785600000000000"]
+    assert send(8123, 0) == first
+    # A correction replaces the value, null withdraws it.
+    assert send(9000.5, None) == [
+        key + "9000.5 1774699200000000000",
+        key + "-1 1774785600000000000",
+    ]

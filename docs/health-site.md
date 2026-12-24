@@ -1,7 +1,7 @@
 # Persönliches Dashboard
 
 Der eigene WSGI-Prozess `graphyard.health_site.wsgi:application` stellt
-`/` (Übersicht), `/gewicht/`, `/training/`, `/ziele/`, `/versuche/`, `/login/` und `/logout/` bereit. Keine
+`/` (Übersicht), `/gewicht/`, `/alltag/`, `/training/`, `/ziele/`, `/versuche/`, `/login/` und `/logout/` bereit. Keine
 Einbindung in die Betriebs-URLs. Nur über den lokalen HTTPS-Proxy betreiben,
 der den Host prüft und X-Forwarded-Proto setzt. Beide sicheren Cookies sind
 an den Host gebunden. Kein Access-Log, keine Debug-Ausgabe aktivieren.
@@ -29,7 +29,7 @@ Anmeldeversuch ein HTTP 403. Die Seite bietet ein leeres Formular mit
 aktuellem CSRF-Token an. Die Eingaben werden verworfen. Wenn die Prüfung
 der Herkunft fehlschlägt, führt ein Link zur Anmeldung zurück. Die Seite
 zeigt keine empfangenen Header oder internen Fehlermeldungen an.
-Das Ziel `/training/`, `/ziele/` oder `/versuche/` aus der Anmelde-URL bleibt beim erneuten Versuch erhalten.
+Das Ziel `/alltag/`, `/training/`, `/ziele/` oder `/versuche/` aus der Anmelde-URL bleibt beim erneuten Versuch erhalten.
 Jeder Aufruf verlängert die Anmeldung. Sie endet nach zwei Wochen ohne Besuch.
 
 Zur Prüfung ausschließlich erfundene, falsche Zugangsdaten verwenden.
@@ -39,8 +39,8 @@ Den neuen Versuch nur von der Anmeldeseite aus starten.
 
 ## Zeitraum und Bedienung
 
-Die Übersicht öffnet die letzten 90 Tage. Vier Kacheln zeigen Gewicht,
-Laufpace mit Ziellinie, Training samt Sportarten und die übrigen Körperwerte
+Die Übersicht öffnet die letzten 90 Tage. Die Kacheln zeigen Gewicht,
+Laufpace mit Ziellinie, Training samt Sportarten, Schritte, Schlaf und die übrigen Körperwerte
 als kompakte Zeilen mit Verlaufslinie. Sie verlinken auf die Detailseiten.
 Die Trainingsseite startet ohne Zeitangabe mit fünf Jahren. Die Pace-Kachel
 zeigt den Schnitt im gewählten Zeitraum, den Zielstatus, den Anteil schnellerer
@@ -61,7 +61,7 @@ Bei langen Zeiträumen liest der Server die Daten in Blöcken von Berliner
 Kalendertagen. Die letzten 96 Tage der Auswahl fragt er bei jedem Aufruf
 neu ab, einschließlich der Prüfung des Influx-Zugriffs. Für den älteren
 Teil laufen bis zu drei Abfragen gleichzeitig. Körperdaten kommen in
-96-Tage-Blöcken, Trainings in 365-Tage-Blöcken. Über 15 Jahre zurück sind
+96-Tage-Blöcken, Trainings und Tageswerte in 365-Tage-Blöcken. Über 15 Jahre zurück sind
 die Blöcke drei Jahre lang, damit „Alles“ bis 1970 auch bei wenig älteren
 Daten mit wenigen weiteren Abfragen auskommt. Die Sortierung, Tagesmittel,
 Paarung zur Fettmasse und der Vorlauf für Vergleiche bleiben erhalten.
@@ -125,6 +125,29 @@ sie erst nach mehr als 30 Tagen ohne Messung neu an. Die Kennzahlen
 verwenden die unverdichteten Werte. Die Rate ist die Differenz der Trendwerte
 am letzten und ersten Messtag, geteilt durch deren Tagesabstand. Sie gilt
 pro Woche, über 180 Tagen Zeitraum pro Monat und über 800 Tagen pro Jahr.
+
+### Alltag
+
+Unter `/alltag/` und in zwei Kacheln der Übersicht stehen Schritte und Schlaf.
+Die Seite liest [Tageswerte](health-auto-export.md#betrieb-und-datenformat)
+aus `health_daily`, je Tag genau einen Wert.
+
+| Wert | Metrik | Einheit im Export | Tag |
+| --- | --- | --- | --- |
+| Schritte | step_count | count | Kalendertag in Europe/Berlin |
+| Schlaf | sleep_duration | min (Anzeige in h:mm) | Tag des Aufwachens |
+
+- **Tag.** Die Punkte zeigen einzelne Tage, die Tabelle jeden Kalendertag seit
+  dem ersten Wert im Zeitraum. Fehlt ein Wert, steht dort „keine Daten“.
+  Solche Tage gehen nirgends als null ein.
+- **Wochenmittel.** Die Balken zeigen das Mittel der Tage mit Daten je
+  ISO-Woche, bei mehr als 370 Tagen je Monat und bei mehr als sechs Jahren je Jahr.
+  Der Hinweis nennt die Zahl der Tage.
+- **Trend.** Linie, Lücken, Zusammenfassung und Rate folgen denselben Regeln wie bei den
+  [Körperwerten](#körper).
+- **Heute.** Die Schritte von heute stehen als „bisher“ daneben und zählen erst
+  ab morgen in Mittel und Trend. Hat das iPhone abends nicht mehr gesendet,
+  bleibt ein Tag bis zum nächsten Versand zu niedrig.
 
 ### Training
 
@@ -253,6 +276,13 @@ geplant, läuft oder ist beendet. Vorlagen füllen nur das Formular aus.
   Knopf sendet den angezeigten Tag und den Zielzustand. Doppeltes Tippen oder
   eine Seite von gestern verfälscht nichts. Bei einem Wochenziel zählen
   stattdessen die erfassten Trainings in Sieben-Tage-Blöcken ab dem Start.
+- **Schrittziel.** Mit einem Ziel zwischen 500 und 100.000 Schritten zählt jeder
+  Tag von selbst: geschafft ab dem Ziel, sonst nicht geschafft, heute bis dahin
+  offen. Ein Tipp auf einen der letzten sieben Tage geht vor und ist
+  umrandet. Weiteres Tippen führt zurück zu den gezählten Schritten. Tage ohne
+  Daten heißen „keine Daten“ (?) und zählen weder als geschafft noch als nicht
+  geschafft. Fehlen sie an mehr als 30 % der Tage, gibt es kein Urteil. Ein
+  Versuch zählt entweder Trainings oder Schritte.
 - **Ohne InfluxDB.** Ein gültiges Formular liest dort nichts. Antwortet InfluxDB beim
   Anzeigen nicht (Zeitgrenze fünf Sekunden je Verbindung oder Lesevorgang),
   fehlen nur Gewicht und Auswertung. Abhaken geht trotzdem.
@@ -294,14 +324,15 @@ Vergleich zeigt nur, was sich gleichzeitig geändert hat, nicht die Ursache.
 
 Die Migration `0002_experiments` legt nur neue Tabellen an:
 `health_site_experiment`, `health_site_checkin`, `health_site_break` und
-`health_site_weightlimit`. Sie liegen in derselben SQLite-Datei wie die Konten
+`health_site_weightlimit`. `0003_experiment_steps` ergänzt die leere Spalte
+`steps` für das Schrittziel. Die Tabellen liegen in derselben SQLite-Datei wie die Konten
 und gehen mit deren Sicherung als ganze Datei mit. Die Datei enthält damit
 auch Haltegewicht, Häkchen und eigene Texte. Messwerte und Urteile speichert
-sie nicht. Ein älterer Stand der Seite ignoriert die Tabellen.
+sie nicht. Ein älterer Stand der Seite ignoriert Tabellen und Spalte.
 
 ## Synthetische Vorschau
 
-`uv run pytest tests/test_health_site.py tests/test_health_experiments.py tests/test_health_trend.py`
+`uv run pytest tests/test_health_site.py tests/test_health_daily.py tests/test_health_experiments.py tests/test_health_trend.py`
 prüft ausschließlich Testdaten.
 `uv run python scripts/health_preview.py /tmp/health-preview` erzeugt
 HTML-Ansichten aller Seiten und Zustände der Versuche über den lokalen Django-Testclient mit In-Memory-Konto und
