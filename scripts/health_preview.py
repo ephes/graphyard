@@ -12,6 +12,114 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 
+def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
+    """Every state of the experiments page. Seeds are picked to show each result."""
+    from graphyard.health_site.models import Break, Experiment, WeightLimit
+
+    result = {}
+    day = timedelta(days=1)
+
+    def shoot(key, age=23, days=56, slopes=(0.12, 0.0), seed=11, limit=None, **more):
+        start = today - age * day
+        rng = random.Random(seed)
+        water = 0.0
+        fixtures["body"][:] = fixtures["workouts"][:] = []
+        for offset in range(-more.get("history", 70), age + 1):
+            when = start + offset * day
+            water = 0.6 * water + rng.gauss(0, 0.34)
+            level = 74.6 + slopes[offset > 0] * offset / 7
+            if rng.random() > 0.12:
+                fixtures["body"].append(
+                    {
+                        "_time": f"{when}T06:00:00Z",
+                        "metric": "weight_body_mass",
+                        "_value": str(level + water + rng.gauss(0, 0.4)),
+                    }
+                )
+            if when.weekday() in (1, 3, 5):
+                fixtures["workouts"].insert(
+                    0,
+                    {
+                        "_time": f"{when}T09:30:00Z",
+                        "name": "Running",
+                        "duration": "1800",
+                    },
+                )
+        for model in (Experiment, Break, WeightLimit):
+            model.objects.filter(owner=user).delete()
+
+        def add(title, what="", **fields):
+            return Experiment.objects.create(
+                owner=user, title=title, what=what, **fields
+            )
+
+        if more.get("running", True):
+            current = add(
+                "Eiweiß und Gemüse zuerst",
+                "Bei jeder Hauptmahlzeit zuerst Eiweiß und Gemüse, dann den Rest.",
+                start=start,
+                days=days,
+                weekly=more.get("weekly"),
+            )
+            if not current.weekly:
+                for i in range(min(age + more.get("ticked", 0), days)):
+                    current.checkin_set.create(
+                        day=start + i * day, done=i % more.get("miss", 6) != 3
+                    )
+            past = add(
+                "Wasser statt Saft",
+                start=start - 130 * day,
+                end=start - 75 * day,
+                kept=True,
+            )
+            for i in range(47):
+                past.checkin_set.create(day=past.start + i * day, done=True)
+            if more.get("query") == "past":
+                more["path"] = f"{past.pk}/"
+            elif more.get("query") == "edit":
+                more["path"] = f"?bearbeiten={current.pk}"
+        if more.get("planned", True):
+            add(
+                "Eine feste Mahlzeit",
+                "Mittags immer eines von drei leichten Essen, die vorher feststehen.",
+                position=1,
+            )
+            add("Mehr Schritte", "Nach dem Abendessen 15 Minuten gehen.", position=2)
+        if limit:
+            WeightLimit.objects.create(
+                owner=user, base=limit - 2, margin=2, action="Zwei Wochen Tagebuch."
+            )
+        if more.get("off"):
+            Break.objects.create(
+                owner=user, start=today - 30 * day, end=today - 27 * day
+            )
+            Break.objects.create(owner=user, start=today - 2 * day)
+        response = client.get("/versuche/" + more.get("path", ""), secure=True)
+        assert response.status_code == 200, key
+        text = response.content.decode()
+        assert more.get("shows", "") in text, (key, more["shows"])
+        result["experiments-" + key] = text
+
+    shoot("open", limit=77, shows="Heute geschafft</button>")
+    shoot("done", limit=77, ticked=1, shows="✓ Heute geschafft")
+    shoot("break", limit=77, off=True, shows="Diese Tage zählen nicht")
+    shoot("weekly", weekly=3, shows="automatisch aus deinen Trainings")
+    shoot("limit", slopes=(0.2, 0.35), limit=75, shows="Zeit zum Gegensteuern")
+    shoot("edit", query="edit", shows="Mit allen Häkchen löschen")
+    ended = {"age": 56, "limit": 78}
+    shoot("works", slopes=(0.25, -0.05), seed=6, **ended, shows=">wirkt<")
+    shoot("unclear", slopes=(0.2, 0.08), seed=4, **ended, shows=">nicht erkennbar<")
+    shoot("no-effect", slopes=(0.05, 0.08), seed=7, **ended, shows=">wirkt nicht<")
+    shoot("short", miss=4, age=30, days=28, shows="Weniger als sieben Wochen")
+    shoot("past", query="past", age=2, history=200, shows="Alle Versuche")
+    shoot("template", path="?idee=training", shows="Dreimal Training")
+    first = {"running": False, "planned": False, "age": 8, "history": 4}
+    shoot("first-visit", **first, shows="Gerade läuft kein Versuch")
+    with patch.dict(fixtures, {"offline": True}):
+        shoot("offline", shows="Abhaken geht trotzdem")
+    return result
+
+
 def pages() -> dict[str, str]:
     os.environ.update(
         DJANGO_SETTINGS_MODULE="graphyard.health_site.settings",
@@ -22,6 +130,7 @@ def pages() -> dict[str, str]:
         HEALTH_SECRET_KEY=secrets.token_urlsafe(),
     )
     import django
+    import httpx
 
     django.setup()
     from django.contrib.auth import get_user_model
@@ -32,7 +141,8 @@ def pages() -> dict[str, str]:
 
     call_command("migrate", verbosity=0, interactive=False)
     client = Client()
-    client.force_login(get_user_model().objects.create_user(username="preview"))
+    user = get_user_model().objects.create_user(username="preview")
+    client.force_login(user)
     today = datetime.now(ZoneInfo("Europe/Berlin")).date()
     rng = random.Random(17)
     body, workouts = [], []
@@ -76,17 +186,17 @@ def pages() -> dict[str, str]:
                     "record_0": json.dumps(record),
                 }
             )
-    fixtures = {data.BODY: body, data.WORKOUTS: workouts[::-1]}
+    fixtures = {"body": body, "workouts": workouts[::-1], "offline": False}
+
+    def query(client, account, pipeline, start, end):
+        if fixtures["offline"]:
+            raise httpx.ConnectError("synthetic")
+        for row in fixtures["body" if pipeline == data.BODY else "workouts"]:
+            if start <= data.local(row["_time"]).date() <= end:
+                yield row
+
     result = {}
-    with patch.object(
-        data,
-        "query",
-        side_effect=lambda client, account, pipeline, start, end: (
-            row
-            for row in fixtures[pipeline]
-            if start <= data.local(row["_time"]).date() <= end
-        ),
-    ):
+    with patch.object(data, "query", query):
         assert (
             client.post(
                 "/ziele/",
@@ -128,6 +238,7 @@ def pages() -> dict[str, str]:
                     and b"Fettfreie Masse" in response.content
                 )
             result[key] = response.content.decode()
+        result |= experiment_pages(client, user, today, fixtures)
     return result
 
 
@@ -136,9 +247,9 @@ def screenshots(output: Path, html: dict[str, str]) -> None:
 
     with sync_playwright() as driver:
         browser = driver.chromium.launch()
-        for width in (390, 1280):
+        for width in (320, 390, 768, 1280):
             page = browser.new_page(
-                viewport={"width": width, "height": 900}, has_touch=width == 390
+                viewport={"width": width, "height": 900}, has_touch=width < 768
             )
             page.route("**/*", lambda route: route.abort())
             for key, content in html.items():
@@ -147,10 +258,26 @@ def screenshots(output: Path, html: dict[str, str]) -> None:
                     "document.documentElement.scrollWidth <= innerWidth"
                 ), key
                 page.screenshot(path=output / f"{key}-{width}.png", full_page=True)
-                if key == "goals":
+                if key.startswith("experiments"):
+                    page.evaluate(
+                        "document.querySelectorAll('details').forEach(d => d.open = true)"
+                    )
+                    small = page.evaluate(
+                        "[...document.querySelectorAll('main button, main .button, main input, main select')]"
+                        ".filter(e => e.checkVisibility() && e.getBoundingClientRect().height < 44)"
+                        ".map(e => e.outerHTML)"
+                    )
+                    assert not small, (key, small)
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= innerWidth"
+                    ), key
+                    page.screenshot(
+                        path=output / f"{key}-{width}-offen.png", full_page=True
+                    )
+                if key in {"goals", "experiments-offline"}:
                     continue
                 plot = page.locator(".plot").first
-                if width == 390:
+                if width < 768:
                     plot.tap()
                 else:
                     plot.hover()

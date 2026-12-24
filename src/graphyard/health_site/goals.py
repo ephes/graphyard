@@ -225,7 +225,7 @@ def page(request: HttpRequest, account: dict[str, str]) -> HttpResponse:
     if any(g.kind == "year" for g in saved):
         first = min(today.replace(month=1, day=1), first)
     workouts: dict[str, list[Workout]] = defaultdict(list)
-    with httpx.Client(trust_env=False) as client:
+    with httpx.Client(trust_env=False, timeout=30) as client:
         for row in data.query(client, account, data.WORKOUTS, first, today):
             w = Workout.from_row(row)
             workouts[w.name].append(w)

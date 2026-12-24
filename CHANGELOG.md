@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Try one change at a time on the health dashboard under
+  [`/versuche/`](docs/health-site.md#versuche): plan experiments from general
+  templates, tick each day with one tap (also when InfluxDB is down), add
+  breaks and a personal weight limit, and compare the weight trend with the
+  weeks before. The result says "works" or "does not work" only when the data
+  support it. Run the health database migration `0002_experiments` (new tables
+  only) before the restart. Regular visits now keep the login alive.
+
 - Rust agent (`agent-rs/`): version 0.4.6, released as `agent-rs-v0.4.6`
   (built and published locally by `agent-rs/scripts/local_release.py`). It
   carries the Rust agent changes merged since `agent-rs-v0.4.5` (entries

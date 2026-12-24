@@ -79,6 +79,10 @@ BODY_TITLES = {
 }
 
 
+def body_row(row: dict[str, str]) -> dict[str, str]:
+    return {k: row[k] for k in ("metric", "_time", "_value")}
+
+
 def body_context(rows: list[dict[str, str]], window: Period) -> list[dict]:
     series: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
     # Flux returns UTC timestamps. Pair before converting to local days or
@@ -548,7 +552,7 @@ def context(
         return {"invalid": True, "page": page}
     measurements: list[dict[str, str]] = []
     workouts: list[Workout] = []
-    with httpx.Client(trust_env=False) as client:
+    with httpx.Client(trust_env=False, timeout=30) as client:
         if page != "workouts":
             measurements = data.history(
                 client,
@@ -557,7 +561,7 @@ def context(
                 data.BODY,
                 window.start - 6 * DAY,
                 window.end,
-                lambda row: {k: row[k] for k in ("metric", "_time", "_value")},
+                body_row,
             )
         if page != "weight":
             start = window.start

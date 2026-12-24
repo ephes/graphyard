@@ -49,6 +49,8 @@ SESSION_COOKIE_NAME = "__Host-health"
 CSRF_COOKIE_NAME = "__Host-health-csrf"
 CSRF_FAILURE_VIEW = "graphyard.health_site.urls.csrf_failure"
 SESSION_COOKIE_DOMAIN = CSRF_COOKIE_DOMAIN = None
+# Regular use keeps the login. Two weeks without a visit end it.
+SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = CSRF_COOKIE_HTTPONLY = True
 # Neither request exceptions nor client diagnostics belong in the journal.

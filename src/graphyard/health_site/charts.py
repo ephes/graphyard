@@ -1,6 +1,7 @@
 """Coordinates are percentages. Labels and dots keep their size at any width."""
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -123,6 +124,7 @@ def chart(
     samples: list[Mark] | None = None,
     target: float | None = None,
     invert: bool = False,
+    spans: Iterable[tuple[str, date, date]] = (),
 ) -> dict:
     if not marks:
         return {}
@@ -213,6 +215,17 @@ def chart(
         # A lone point has no line, so it must stay visible.
         line = dot.pop("line")
         dot["quiet"] = line_only and line is not None and len(lines[line]) > 1
+    bands = []
+    for kind, first, last in spans:
+        # Every day is a band around its point, so one day stays visible.
+        left, right = (
+            min(100.0, max(0.0, 100 * ((day - start).days + half) / span))
+            if span
+            else 50 + 100 * half
+            for day, half in ((first, -0.5), (last, 0.5))
+        )
+        if left < right:
+            bands.append((kind, f"{left:.3f}", f"{right - left:.3f}"))
     return {
         "ticks": ticks,
         "labels": labels,
@@ -221,6 +234,7 @@ def chart(
         "paths": [" ".join(line) for line in lines if len(line) > 1],
         "averages": [" ".join(line) for line in averages if len(line) > 1],
         "target_y": f"{y(target):.3f}" if target is not None else None,
+        "spans": bands,
         "bars": bars,
         "width": f"{bar_width:.3f}",
     }

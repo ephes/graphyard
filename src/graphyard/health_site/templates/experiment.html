@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Versuche · Gesundheit{% endblock %}
+{% block content %}
+<div class="heading row"><h1>{{ item.title }}</h1><a href="/versuche/#bleibt">Alle Versuche →</a></div>
+<div class="experiments">
+<section>
+  <div class="row"><h2>Auswertung</h2><small>{{ item.start|date:"d.m.Y" }} – {{ item.end|date:"d.m.Y" }} · {% if item.kept %}behalten{% else %}weggelassen{% endif %}</small></div>
+  {% if item.what %}<p>{{ item.what }}</p>{% endif %}
+  {% if result %}{% include "evaluation.html" %}
+  {% if weight.plot %}
+  <div class="legend"><span class="line">7-Tage-Mittel</span><span>Tagesmittel</span><span class="span">Versuch</span>{% if "off" in weight.kinds %}<span class="off">Pause</span>{% endif %}</div>
+  {% include "chart.html" with plot=weight.plot title="Gewicht" %}
+  {% endif %}
+  {% else %}<p>Das Gewicht ist gerade nicht abrufbar. Versuch es später noch einmal.</p>{% endif %}
+  <details><summary>Entscheidung ändern oder löschen</summary>
+    <form method="post" action="/versuche/">{% csrf_token %}<input type="hidden" name="id" value="{{ item.pk }}">
+      <input type="hidden" name="kept" value="{% if item.kept %}0{% else %}1{% endif %}">
+      <div class="actions"><button name="action" value="finish" class="quiet">{% if item.kept %}Doch weglassen{% else %}Doch behalten{% endif %}</button>
+      <button name="action" value="delete" class="danger">Mit allen Häkchen löschen</button></div>
+    </form>
+  </details>
+</section>
+</div>
+{% endblock %}

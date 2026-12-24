@@ -1,7 +1,7 @@
 # Persönliches Dashboard
 
 Der eigene WSGI-Prozess `graphyard.health_site.wsgi:application` stellt
-`/` (Übersicht), `/gewicht/`, `/training/`, `/ziele/`, `/login/` und `/logout/` bereit. Keine
+`/` (Übersicht), `/gewicht/`, `/training/`, `/ziele/`, `/versuche/`, `/login/` und `/logout/` bereit. Keine
 Einbindung in die Betriebs-URLs. Nur über den lokalen HTTPS-Proxy betreiben,
 der den Host prüft und X-Forwarded-Proto setzt. Beide sicheren Cookies sind
 an den Host gebunden. Kein Access-Log, keine Debug-Ausgabe aktivieren.
@@ -29,7 +29,8 @@ Anmeldeversuch ein HTTP 403. Die Seite bietet ein leeres Formular mit
 aktuellem CSRF-Token an. Die Eingaben werden verworfen. Wenn die Prüfung
 der Herkunft fehlschlägt, führt ein Link zur Anmeldung zurück. Die Seite
 zeigt keine empfangenen Header oder internen Fehlermeldungen an.
-Das Ziel `/training/` oder `/ziele/` aus der Anmelde-URL bleibt beim erneuten Versuch erhalten.
+Das Ziel `/training/`, `/ziele/` oder `/versuche/` aus der Anmelde-URL bleibt beim erneuten Versuch erhalten.
+Jeder Aufruf verlängert die Anmeldung. Sie endet nach zwei Wochen ohne Besuch.
 
 Zur Prüfung ausschließlich erfundene, falsche Zugangsdaten verwenden.
 Ein gültiger Formularversand führt dann zu HTTP 200 mit einem Formularfehler.
@@ -241,11 +242,69 @@ in Sekunden je km). Änderungen erfordern eine Anmeldung und einen gültigen
 CSRF-Token. Die Seite liest die letzten acht vollen Wochen und die aktuelle
 Woche, für bestehende Jahresziele gegebenenfalls ab Jahresbeginn.
 
+### Versuche
+
+Unter `/versuche/` probierst du immer eine Sache auf einmal aus und siehst
+am Ende, ob sich die Richtung deines Gewichts geändert hat. Ein Versuch ist
+geplant, läuft oder ist beendet. Vorlagen füllen nur das Formular aus.
+
+- **Abhaken.** Ein Tipp auf „Heute geschafft“ genügt. Die letzten sieben Tage
+  lassen sich antippen und ändern (offen, geschafft, nicht geschafft). Der
+  Knopf sendet den angezeigten Tag und den Zielzustand. Doppeltes Tippen oder
+  eine Seite von gestern verfälscht nichts. Bei einem Wochenziel zählen
+  stattdessen die erfassten Trainings in Sieben-Tage-Blöcken ab dem Start.
+- **Ohne InfluxDB.** Ein gültiges Formular liest dort nichts. Antwortet InfluxDB beim
+  Anzeigen nicht (Zeitgrenze fünf Sekunden je Verbindung oder Lesevorgang),
+  fehlen nur Gewicht und Auswertung. Abhaken geht trotzdem.
+- **Pausen** (Feiertage, Reise, Krankheit) gehören zum Konto und gelten für
+  alle Versuche. Sie zählen weder bei den Häkchen noch bei Richtung und Auswertung.
+  Das 7-Tage-Mittel und die Obergrenze berücksichtigen weiter jede Messung,
+  wie auf der Körperseite. Geplante
+  Pausen brauchen ein Ende. „Weiter ab heute“ beim laufenden Versuch
+  beendet alle Pausen, die heute gelten, mit dem gestrigen Tag. Eine heute
+  begonnene entfällt ganz. „Weiter“ in der Liste betrifft nur die gewählte Pause.
+- **Obergrenze.** Haltegewicht plus Spielraum. Der Hinweis mit dem eigenen
+  Vorsatz erscheint, wenn das auf 0,1 kg gerundete 7-Tage-Mittel darüber liegt.
+  Genau auf der Grenze erscheint er nicht.
+- **Ende.** Am Tag nach dem geplanten Ende erscheint die Auswertung mit
+  „Behalten“, „Weglassen“ und „4 Wochen verlängern“ (höchstens 364 Tage). Sie
+  bleibt auf dieses Ende bezogen, auch wenn die Entscheidung später fällt.
+  Unter „Bisher“ ist sie weiter abrufbar.
+
+#### Rechenregeln
+
+Alle Rechnungen verwenden Tagesmittel nach Berliner Kalendertagen und stehen in
+`trend.py`. Die Seite speichert kein Urteil, sondern rechnet bei jedem Aufruf neu.
+
+| Größe | Regel |
+| --- | --- |
+| Steigung | Ausgleichsgerade in kg pro Monat (365,25 ÷ 12 Tage). Nach jeder Pause beginnt ein Stück mit eigenem Startwert, die Steigung bleibt gemeinsam. |
+| Anlauf | 7 Tage nach dem Start und nach jeder Pause zählen nicht. |
+| Bereich | Wert ± 1,645 × Standardfehler × 2. Die Verdopplung berücksichtigt, dass benachbarte Tage zusammenhängen. |
+| Mindestmenge | 21 zählende Tage, davon mindestens die Hälfte gewogen |
+| Richtung | letzte 56 Tage. „Steigt“ oder „sinkt“ nur, wenn der ganze Bereich dafür spricht. „Hält“ nur, wenn er ganz innerhalb von ± 0,9 kg liegt. |
+| Vergleich | 56 Tage vor dem Start, frühestens 7 Tage nach dem Start des vorigen Versuchs |
+| Urteil | Unterschied der Steigungen. Bereich ganz unter 0: „wirkt“. Untere Grenze über −0,9 kg: „wirkt nicht“. Sonst „nicht erkennbar“. |
+| Umsetzung | Häkchen ÷ zählende Tage. Offene Tage zählen als nicht geschafft, heute erst nach dem Tippen. Unter 70 % gibt es kein Urteil. Beim Wochenziel zählen volle Blöcke ohne Pausentage. |
+
+Vier Wochen reichen fürs Gewicht fast nie, acht für ein grobes Urteil. Der
+Vergleich zeigt nur, was sich gleichzeitig geändert hat, nicht die Ursache.
+
+#### Tabellen und Sicherung
+
+Die Migration `0002_experiments` legt nur neue Tabellen an:
+`health_site_experiment`, `health_site_checkin`, `health_site_break` und
+`health_site_weightlimit`. Sie liegen in derselben SQLite-Datei wie die Konten
+und gehen mit deren Sicherung als ganze Datei mit. Die Datei enthält damit
+auch Haltegewicht, Häkchen und eigene Texte. Messwerte und Urteile speichert
+sie nicht. Ein älterer Stand der Seite ignoriert die Tabellen.
+
 ## Synthetische Vorschau
 
-`uv run pytest tests/test_health_site.py` prüft ausschließlich Testdaten.
-`uv run python scripts/health_preview.py /tmp/health-preview` erzeugt acht
-HTML-Ansichten über den lokalen Django-Testclient mit In-Memory-Konto und
+`uv run pytest tests/test_health_site.py tests/test_health_experiments.py tests/test_health_trend.py`
+prüft ausschließlich Testdaten.
+`uv run python scripts/health_preview.py /tmp/health-preview` erzeugt
+HTML-Ansichten aller Seiten und Zustände der Versuche über den lokalen Django-Testclient mit In-Memory-Konto und
 zwölf Jahren erfundener Daten. Kein Server und kein Influx-Zugriff nötig.
 Für Aufnahmen auf einem Rechner mit installiertem Playwright-Chromium
 außerhalb der Sandbox aus dem Graphyard-Checkout ausführen:
@@ -255,6 +314,7 @@ heavy-slot --dir ~/.cache/heavy-slot/gui --slots 1 --max-load 0 -- heavy-slot --
 ```
 
 Der Browser erhält ausschließlich die gerenderten Testseiten. Das Skript
-prüft die Seitenbreite und die Hinweise und schreibt PNGs mit den Endungen
-`-390.png` und `-1280.png`. Bei Live-Prüfungen nur Schema und Anzahlen
+prüft Seitenbreite, Hinweise und die Höhe der Knöpfe und schreibt PNGs für
+320, 390, 768 und 1280 Pixel, bei den Versuchen zusätzlich mit allen
+aufgeklappten Bereichen (`-offen.png`). Bei Live-Prüfungen nur Schema und Anzahlen
 abfragen. Die Sichtprüfung mit eigenen Daten übernimmt der Kontoinhaber.

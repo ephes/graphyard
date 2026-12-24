@@ -1,0 +1,16 @@
+<div class="word{% if result.word == 'wirkt' %} good{% endif %}">{{ result.word }}</div>
+<p>{{ result.text }}</p>
+{% if result.range %}
+<div class="stats">
+  <div class="stat">Davor<strong>{{ result.prior }} <small>kg pro Monat</small></strong></div>
+  <div class="stat">Im Versuch<strong>{{ result.during }} <small>kg pro Monat</small></strong></div>
+  <div class="stat main">Unterschied<strong>{{ result.change }} <small>möglich sind {{ result.low }} bis {{ result.high }}</small></strong></div>
+</div>
+<div class="range">
+  <svg aria-hidden="true"><line x2="100%" y1="50%" y2="50%"/><line class="zero" x1="50%" x2="50%" y2="100%"/>
+    <rect x="{{ result.range.x }}%" width="{{ result.range.width }}%" y="30%" height="40%" rx="6"/><circle cx="{{ result.range.middle }}%" cy="50%" r="6"/></svg>
+  <div><span>← steigt langsamer</span><span>gleich</span><span>steigt schneller →</span></div>
+</div>
+{% endif %}
+<p>Geschafft {% if item.weekly %}in{% else %}an{% endif %} <b>{{ done }} von {{ counted }}</b> {% if item.weekly %}Wochen{% else %}Tagen{% endif %}.{% if result.compared %} Verglichen haben wir mit der Zeit vom {{ result.compared.0|date:"d.m.Y" }} bis {{ result.compared.1|date:"d.m.Y" }}{% if result.other %}, in der auch „{{ result.other }}“ lief{% endif %}.{% endif %} Trainings pro Woche: davor {{ result.sessions.0 }}, im Versuch {{ result.sessions.1 }}. Eine Ursache beweist der Vergleich nicht.</p>
+<p>{% if result.short %}Weniger als sieben Wochen reichen fürs Gewicht fast nie. {% endif %}{{ result.hint }}</p>

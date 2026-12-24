@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Versuche · Gesundheit{% endblock %}
+{% block content %}
+<div class="heading row"><h1>Versuche</h1></div>
+{% if notice %}<section class="alert" role="alert"><p>{{ notice }}</p></section>{% endif %}
+{% if weight.over %}
+<section class="alert" id="obergrenze">
+  <h2>Zeit zum Gegensteuern</h2>
+  <p>Dein 7-Tage-Mittel liegt {{ weight.over }} kg über deiner Obergrenze von {{ weight.limit }} kg.{% if saved.action %} Dafür hast du dir vorgenommen:{% endif %}</p>
+  {% if saved.action %}<p><b>{{ saved.action }}</b></p>{% endif %}
+</section>
+{% endif %}
+<div class="cards experiments">
+  {% if active.finished %}{% with item=active.item %}
+  <section class="wide" id="heute">
+    <div class="row"><h2>{{ item.title }}</h2><small>{{ item.start|date:"d.m.Y" }} – {{ active.due|date:"d.m.Y" }}</small></div>
+    {% if active.result %}{% include "evaluation.html" with result=active.result done=active.done counted=active.counted %}
+    {% else %}<p>Der Versuch ist zu Ende. Das Gewicht ist gerade nicht abrufbar, darum fehlt die Auswertung. Versuch es später noch einmal.</p>{% endif %}
+    {% if active.late %}{% include "week.html" %}<small>Etwas vergessen? Tippe auf den Tag.</small>{% endif %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="finish"><input type="hidden" name="id" value="{{ item.pk }}">
+      <div class="actions"><button name="kept" value="1">Behalten</button><button name="kept" value="0" class="quiet">Weglassen</button></div></form>
+    {% if active.longer %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="extend"><input type="hidden" name="id" value="{{ item.pk }}">
+      <div class="actions"><button name="days" value="{{ active.longer }}" class="quiet">4 Wochen verlängern</button></div></form>{% endif %}
+  </section>
+  {% endwith %}{% elif active %}{% with item=active.item %}
+  <section id="heute">
+    <div class="row"><h2>{{ item.title }}</h2><small>Tag {{ active.day }} von {{ item.days }}</small></div>
+    {% if item.what %}<p>{{ item.what }}</p>{% endif %}
+    {% if active.off %}<p class="state missed">Pause seit {{ active.off|date:"d.m.Y" }}. Diese Tage zählen nicht.</p>
+    <form method="post">{% csrf_token %}<div class="actions"><button name="action" value="resume">Weiter ab heute</button></div></form>
+    {% elif item.weekly %}
+      {% if active.block.off %}<p>Diese Woche zählt wegen einer Pause nicht mit.{% if active.block.end < active.due %} Die nächste beginnt nach dem {{ active.block.end|date:"d.m." }}{% endif %}</p>
+      {% elif active.block %}
+      <p><b>{{ active.block.count }} von {{ item.weekly }}</b> {% if item.weekly == 1 %}Einheit{% else %}Einheiten{% endif %} bis {{ active.block.end|date:"d.m." }}, automatisch aus deinen Trainings gezählt.</p>
+      <div class="progress"><progress aria-label="Einheiten in dieser Woche" max="100" value="{{ active.block.percent }}"></progress></div>
+      {% else %}<p>Die Trainings sind gerade nicht abrufbar.</p>{% endif %}
+    {% elif active.today.state == "open" %}
+    <form class="check" method="post">{% csrf_token %}<input type="hidden" name="action" value="check"><input type="hidden" name="id" value="{{ item.pk }}"><input type="hidden" name="day" value="{{ today|date:'Y-m-d' }}">
+      <button name="done" value="1">Heute geschafft</button><button name="done" value="0" class="quiet">Heute nicht</button></form>
+    {% elif active.today.state == "done" %}<p class="state" role="status">✓ Heute geschafft</p>
+    {% else %}<p class="state missed" role="status">Heute nicht geschafft. Morgen ist wieder ein Tag.</p>{% endif %}
+    {% if active.week %}{% include "week.html" %}<small>Vergessen oder vertippt? Tippe auf den Tag.</small>{% endif %}
+    <p>{% if active.counted %}Geschafft {% if item.weekly %}in{% else %}an{% endif %} <b>{{ active.done }} von {{ active.counted }}</b> {% if item.weekly %}Wochen{% else %}Tagen{% endif %} · {% endif %}läuft seit {{ item.start|date:"d.m.Y" }} · Auswertung ab {{ active.ready|date:"d.m.Y" }}</p>
+    <details><summary>Ändern, pausieren, beenden</summary>
+      <div class="actions"><a class="button" href="?bearbeiten={{ item.pk }}#neu">Bearbeiten</a>
+      {% if not active.off %}<form method="post">{% csrf_token %}<input type="hidden" name="start" value="{{ today|date:'Y-m-d' }}"><button name="action" value="pause" class="quiet">Pause ab heute</button></form>{% endif %}</div>
+      <p>Vorzeitig beenden: Behältst du es bei?</p>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="finish"><input type="hidden" name="id" value="{{ item.pk }}">
+        <div class="actions"><button name="kept" value="1" class="quiet">Beenden, behalten</button><button name="kept" value="0" class="quiet">Beenden, weglassen</button></div></form>
+    </details>
+  </section>
+  {% endwith %}{% else %}
+  <section id="heute">
+    <h2>Gerade läuft kein Versuch</h2>
+    <p>Such dir eine Sache aus, die du acht Wochen lang jeden Tag tun kannst. Immer nur eine, sonst weißt du am Ende nicht, woran es lag.</p>
+    {% if queue %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="start">
+      <div class="actions"><button name="id" value="{{ queue.0.pk }}">„{{ queue.0.title }}“ starten</button></div></form>
+    {% else %}<div class="actions"><a class="button" href="#neu">Vorlagen ansehen</a></div>{% endif %}
+  </section>
+  {% endif %}
+  <section id="gewicht">
+    <div class="row"><h2>Gewicht</h2><a href="/gewicht/">Verlauf →</a></div>
+    {% if weight.plot %}
+    <div class="word">{{ weight.word }}</div>
+    <p>{% if weight.average %}7-Tage-Mittel {{ weight.average }} kg{% if weight.below %} · {{ weight.below }} kg unter deiner Obergrenze{% endif %}{% else %}Für das 7-Tage-Mittel fehlen Messungen aus dieser Woche.{% endif %}</p>
+    <div class="legend"><span class="line">7-Tage-Mittel</span><span>Tagesmittel</span>{% if weight.limit %}<span class="line target">Obergrenze</span>{% endif %}{% if "span" in weight.kinds %}<span class="span">Versuch</span>{% endif %}{% if "off" in weight.kinds %}<span class="off">Pause</span>{% endif %}</div>
+    {% include "chart.html" with plot=weight.plot title="Gewicht" %}
+    {% if weight.rate %}<p>Letzte 8 Wochen: {{ weight.rate }} kg pro Monat, möglich sind {{ weight.low }} bis {{ weight.high }}.</p>{% else %}<p>Für eine Richtung brauchen wir drei Wochen mit Messungen an mindestens jedem zweiten Tag.</p>{% endif %}
+    {% elif offline %}<p>Das Gewicht ist gerade nicht abrufbar. Abhaken geht trotzdem.</p>
+    {% else %}<p>Noch keine Messungen in den letzten zwölf Wochen.</p>{% endif %}
+    <details {% if limit_form.is_bound %}open{% endif %}><summary>{% if saved %}Obergrenze ändern{% else %}Obergrenze festlegen{% endif %}</summary>
+      <p>Haltegewicht plus Spielraum ist deine Obergrenze. Liegt das 7-Tage-Mittel darüber, erinnert dich die Seite an deinen Vorsatz.</p>
+      <form class="fields" method="post" action="/versuche/#gewicht">{% csrf_token %}
+        <div class="pair"><label>{{ limit_form.base.label }}{{ limit_form.base }}{{ limit_form.base.errors }}</label>
+        <label>{{ limit_form.margin.label }}{{ limit_form.margin }}{{ limit_form.margin.errors }}</label></div>
+        <label>{{ limit_form.action_text.label }}{{ limit_form.action_text }}{{ limit_form.action_text.errors }}</label>
+        <div class="actions"><button name="action" value="limit">Speichern</button></div>
+      </form>
+    </details>
+    <details id="pausen" {% if break_form.is_bound %}open{% endif %}><summary>Pausen{% if breaks %} ({{ breaks|length }}){% endif %}</summary>
+      <p>Feiertage, Urlaub, Krankheit: Diese Tage zählen in keiner Auswertung mit, beim Gewicht auch die Woche danach nicht. Das 7-Tage-Mittel und die Obergrenze zeigen weiter jede Messung.</p>
+      {% if breaks %}<ul class="queue">{% for item in breaks %}<li><b>{{ item.start|date:"d.m.Y" }} – {% if item.end %}{{ item.end|date:"d.m.Y" }}{% else %}läuft noch{% endif %}</b><form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ item.pk }}">{% if not item.end %}<button name="action" value="resume" class="quiet">Weiter</button> {% endif %}<button name="action" value="remove_break" class="quiet" aria-label="Pause ab {{ item.start|date:'d.m.Y' }} entfernen">Entfernen</button></form></li>{% endfor %}</ul>{% endif %}
+      <form class="fields" method="post" action="/versuche/#pausen">{% csrf_token %}{{ break_form.non_field_errors }}
+        <div class="pair"><label>{{ break_form.start.label }}{{ break_form.start }}{{ break_form.start.errors }}</label>
+        <label>{{ break_form.end.label }}{{ break_form.end }}{{ break_form.end.errors }}</label></div>
+        <div class="actions"><button name="action" value="pause">Pause eintragen</button></div>
+      </form>
+    </details>
+  </section>
+  <section id="naechste">
+    <h2>Als Nächstes</h2>
+    <ul class="queue">
+      {% for item in queue %}<li><b>{{ item.title }}</b>
+        <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ item.pk }}">{% if not forloop.first %}<button name="action" value="up" class="quiet" aria-label="{{ item.title }} nach oben">↑</button> {% endif %}{% if not active %}<button name="action" value="start" class="quiet" aria-label="{{ item.title }} starten">Starten</button>{% endif %}</form>
+        <small>{% if item.what %}{{ item.what }} {% endif %}<a href="?bearbeiten={{ item.pk }}#neu" aria-label="{{ item.title }} ändern">Ändern</a></small></li>
+      {% empty %}<li><span>Noch nichts geplant.</span></li>{% endfor %}
+    </ul>
+    <details id="neu" {% if form_open or not queue and not active %}open{% endif %}><summary>{% if editing %}„{{ editing.title }}“ ändern{% else %}Neuer Versuch{% endif %}</summary>
+      {% if not editing %}<p>Nimm eine Vorlage und passe sie an, oder schreib etwas Eigenes.</p>
+      <div class="sports">{% for key,idea in ideas.items %}<a href="?idee={{ key }}#neu">{{ idea.title }}</a>{% endfor %}</div>{% endif %}
+      <form class="fields" method="post" action="/versuche/#neu">{% csrf_token %}{% if editing %}<input type="hidden" name="id" value="{{ editing.pk }}">{% endif %}
+        {% for field in form %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}
+        <div class="actions"><button name="action" value="save">Speichern</button>{% if editing %}<a class="button" href="/versuche/">Abbrechen</a>{% endif %}</div>
+      </form>
+      {% if editing %}<details><summary>Löschen</summary><form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ editing.pk }}"><div class="actions"><button name="action" value="delete" class="danger">{% if editing.start %}Mit allen Häkchen löschen{% else %}Endgültig löschen{% endif %}</button></div></form></details>{% endif %}
+    </details>
+  </section>
+  <section id="bleibt">
+    <h2>Bisher</h2>
+    <ul class="queue">
+      {% for item,done in past %}<li><b>{{ item.title }}</b><span>{% if item.kept %}Behalten{% else %}Weggelassen{% endif %}</span><small>{{ item.start|date:"d.m.y" }} – {{ item.end|date:"d.m.y" }}{% if done %} · geschafft an {{ done.0 }} von {{ done.1 }} Tagen{% endif %} · <a href="/versuche/{{ item.pk }}/" aria-label="{{ item.title }}: Auswertung">Auswertung</a></small></li>
+      {% empty %}<li><span>Hier stehen später deine beendeten Versuche.</span></li>{% endfor %}
+    </ul>
+  </section>
+</div>
+<section>
+  <details class="note"><summary>So rechnen wir</summary>
+  <p><b>Richtung.</b> Wir legen eine Gerade durch die Tagesmittel der letzten acht Wochen. „Steigt“ oder „sinkt“ steht dort nur, wenn der ganze mögliche Bereich dafür spricht. „Hält“ heißt: höchstens 0,9 kg pro Monat nach oben oder unten.</p>
+  <p><b>Auswertung.</b> Wir vergleichen die Gerade im Versuch mit der Gerade aus bis zu acht Wochen davor. Die ersten sieben Tage zählen nicht, weil sich zuerst vor allem Wasser verschiebt. Pausen und die sieben Tage danach zählen auch nicht. Der mögliche Bereich ist doppelt so breit wie üblich gerechnet, weil das Gewicht von heute vom Gewicht gestern abhängt. „Wirkt“ steht dort nur, wenn der ganze Bereich dafür spricht.</p>
+  <p><b>Geschafft.</b> Offene Tage zählen als nicht geschafft, der heutige erst nach dem Tippen. Bei Trainings zählen nur volle Wochen ab dem Start. Unter 70 Prozent gibt es kein Urteil.</p>
+  <p><b>Was die Seite nicht weiß.</b> Sie sieht nur, was sich gleichzeitig geändert hat, nicht warum.</p></details>
+</section>
+{% endblock %}

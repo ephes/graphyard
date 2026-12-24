@@ -3,6 +3,7 @@
     {% for y,label in plot.ticks %}<span class="axis y" style="top:{{ y }}%">{{ label }}</span>{% endfor %}
     <svg aria-hidden="true">
       {% for y,label in plot.ticks %}<line x2="100%" y1="{{ y }}%" y2="{{ y }}%" stroke="#e1e9ec"/>{% endfor %}
+      {% for kind,x,width in plot.spans %}<rect class="{{ kind }}" x="{{ x }}%" y="0" width="{{ width }}%" height="100%"/>{% endfor %}
       {% if plot.target_y %}<line class="target" x2="100%" y1="{{ plot.target_y }}%" y2="{{ plot.target_y }}%"/>{% endif %}
       {% for dot in plot.dots %}
         {% if plot.bars %}<rect x="{{ dot.left }}%" y="{{ dot.y }}%" width="{{ plot.width }}%" height="{{ dot.height }}%" rx="2" data-label="{{ dot.label }}"/>

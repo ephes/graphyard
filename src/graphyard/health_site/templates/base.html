@@ -21,6 +21,7 @@
     <a href="/gewicht/?{{ range_query }}" {% if page == 'weight' %}aria-current="page"{% endif %}>Körper</a>
     <a href="/training/{% if explicit_range %}?{{ range_query }}{% endif %}" {% if page == 'workouts' %}aria-current="page"{% endif %}>Training</a>
     <a href="/ziele/" {% if page == "goals" %}aria-current="page"{% endif %}>Ziele</a>
+    <a href="/versuche/" {% if page == "experiments" %}aria-current="page"{% endif %}>Versuche</a>
   </nav>
   <form method="post" action="/logout/">{% csrf_token %}<button class="plain">Abmelden</button></form>
 </div></header>
@@ -55,6 +56,6 @@
   {% block content %}{% endblock %}
 {% endif %}
 </main>
-{% if window %}<script>{% include "charts.js" %}</script>{% endif %}
+{% if window or weight.plot %}<script>{% include "charts.js" %}</script>{% endif %}
 </body>
 </html>

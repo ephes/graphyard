@@ -70,7 +70,6 @@ def query(
             + pipeline,
             "dialect": {"annotations": [], "header": True},
         },
-        timeout=30,
     ) as response:
         response.raise_for_status()
         # Do not keep whole routes or pulse series in memory across workouts.

@@ -10,7 +10,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from . import dashboard as reports
-from . import goals
+from . import experiments, goals
 
 
 @never_cache
@@ -33,7 +33,9 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     # Only retain known destinations, never a submitted redirect.
     destination = request.GET.get("next")
     next_page = (
-        destination if destination in (reverse("workouts"), reverse("goals")) else ""
+        destination
+        if destination in map(reverse, ("workouts", "goals", "experiments"))
+        else ""
     )
     return render(
         request,
@@ -46,7 +48,9 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
 @never_cache
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
-def dashboard(request: HttpRequest, *, page: str = "overview") -> HttpResponse:
+def dashboard(
+    request: HttpRequest, *, page: str = "overview", pk: int | None = None
+) -> HttpResponse:
     if request.user.is_staff or request.user.is_superuser:
         return HttpResponse("Kein Zugriff.", status=403)
     username = request.user.get_username()
@@ -56,6 +60,8 @@ def dashboard(request: HttpRequest, *, page: str = "overview") -> HttpResponse:
     try:
         if page == "goals":
             return goals.page(request, account)
+        if page == "experiments":
+            return experiments.page(request, account, pk)
         if request.method == "POST":
             return HttpResponseNotAllowed(["GET", "HEAD"])
         goal = goals.running_target(request) if page != "weight" else None
@@ -77,5 +83,7 @@ urlpatterns = [
     path("", dashboard, name="overview"),
     path("gewicht/", dashboard, {"page": "weight"}, name="weight"),
     path("ziele/", dashboard, {"page": "goals"}, name="goals"),
+    path("versuche/", dashboard, {"page": "experiments"}, name="experiments"),
+    path("versuche/<int:pk>/", dashboard, {"page": "experiments"}, name="experiment"),
     path("training/", dashboard, {"page": "workouts"}, name="workouts"),
 ]
