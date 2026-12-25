@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Explain the experiments on the health dashboard: what one can and cannot
+  show, and for each template why it may help, what studies found, how sure
+  that is and the sources. The explanation stays available for planned and
+  running experiments. New templates "Paket" (several habits together) and
+  "Zweimal Kraft", which counts only strength workouts. If the weight already
+  moved clearly before the start, the result gives
+  [no verdict](docs/health-site.md#warum-es-bei-unruhigem-start-kein-urteil-gibt)
+  and says why, because a rise that ends by itself made useless experiments
+  look like a success. Run the health database migration
+  `0004_experiment_strength` (one new empty column) before the restart.
+
 - Show daily steps and sleep on the health dashboard: two cards on the overview
   and [`/alltag/`](docs/health-site.md#alltag) with days, weekly means and the
   trend. Days without data say so and never count as zero. An experiment can

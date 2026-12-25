@@ -29,6 +29,7 @@ class Experiment(models.Model):
     # the steps of each day count.
     weekly = models.PositiveSmallIntegerField(null=True)
     steps = models.PositiveIntegerField(null=True)
+    strength = models.BooleanField(null=True)  # Only strength counts as a workout.
     days = models.PositiveSmallIntegerField(default=56)
     position = models.PositiveIntegerField(default=0)
     start = models.DateField(null=True)

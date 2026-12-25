@@ -2,6 +2,23 @@
 {% block title %}Versuche · Gesundheit{% endblock %}
 {% block content %}
 <div class="heading row"><h1>Versuche</h1></div>
+<section id="warum">
+  <p>Ob dir eine Gewohnheit guttut, merkst du am besten, wenn du sie ein paar Wochen ernsthaft ausprobierst. Danach entscheidest du: behalten oder weglassen.</p>
+  <details class="note"><summary>Was ein Versuch zeigt, was nicht und wann du in die Praxis gehst</summary>
+  <h3>Was ein Versuch zeigen kann</h3>
+  <p>Ob etwas in deinen Alltag passt. Das ist die wichtigste Frage, denn nur was du durchhältst, kann wirken. Zusammen mit einer Obergrenze siehst du außerdem, ob dein Gewicht insgesamt hält.</p>
+  <h3>Was ein Versuch kaum zeigen kann</h3>
+  <p>Wie viel eine einzelne Sache auf der Waage bringt. Die meisten Gewohnheiten ändern das Gewicht um weniger als ein halbes Kilo im Monat. So viel schwankt es schon von einem Tag zum anderen. Eine Wirkung von 0,3 kg im Monat erkennt diese Seite nach acht Wochen in weniger als 10 von 100 Fällen (eigene Rechnung mit den Regeln der Seite und üblichen Tagesschwankungen). „Nicht erkennbar“ heißt deshalb nicht „bringt nichts“.</p>
+  <h3>Wann es kein Urteil zum Gewicht gibt</h3>
+  <p>Wenn dein Gewicht schon vor dem Start deutlich gestiegen oder gesunken ist. Dann würde die Seite mit einer ungewöhnlichen Zeit vergleichen, und selbst ein nutzloser Versuch könnte wie ein Erfolg aussehen. Achte dann nur auf zwei Fragen: Passt es in den Alltag? Bleibt das 7-Tage-Mittel unter der Obergrenze?</p>
+  <h3>Eine Sache oder mehrere?</h3>
+  <p>Willst du herausfinden, was dir liegt, nimm eine Sache nach der anderen. Willst du dein Gewicht halten, nimm zwei oder drei zusammen als ein Paket. Die deutsche Leitlinie empfiehlt, Essen, Bewegung und Verhalten zu verbinden, weil eine Sache allein meist wenig bringt (<a href="{{ guideline }}" rel="noreferrer">S3-Leitlinie Adipositas, 2024, S. 197 bis 199</a>).</p>
+  <h3>Wie sicher die Angaben zu den Vorlagen sind</h3>
+  <p><b>Mittel:</b> Es gibt Studien mit Vergleichsgruppe, aber sie sind klein, kurz oder nicht einheitlich. <b>Niedrig:</b> Es gibt nur Zusammenhänge oder sehr kurze Versuche. „Hoch“ erreicht hier keine der Vorlagen.</p>
+  <h3>Wann du nicht weiter probieren, sondern in die Praxis gehen solltest</h3>
+  <p>Bei mehr als 2 kg in drei Tagen, vor allem mit dicken Beinen oder Luftnot (<a href="https://www.heartfailurematters.org/warning-signs/rapid-weight-gain/" rel="noreferrer">Heart Failure Matters</a>). Wenn dein Gewicht ohne erkennbaren Grund immer weiter steigt. Und wenn sich alles nur noch ums Essen dreht oder du Essanfälle hast. <b>Bei Atemnot in Ruhe oder Brustschmerz ruf die 112.</b></p>
+  </details>
+</section>
 {% if notice %}<section class="alert" role="alert"><p>{{ notice }}</p></section>{% endif %}
 {% if weight.over %}
 <section class="alert" id="obergrenze">
@@ -21,6 +38,7 @@
       <div class="actions"><button name="kept" value="1">Behalten</button><button name="kept" value="0" class="quiet">Weglassen</button></div></form>
     {% if active.longer %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="extend"><input type="hidden" name="id" value="{{ item.pk }}">
       <div class="actions"><button name="days" value="{{ active.longer }}" class="quiet">4 Wochen verlängern</button></div></form>{% endif %}
+    {% if active.idea %}<details><summary>Warum das helfen kann</summary>{% include "why.html" with idea=active.idea %}</details>{% endif %}
   </section>
   {% endwith %}{% elif active %}{% with item=active.item %}
   <section id="heute">
@@ -31,7 +49,7 @@
     {% elif item.weekly %}
       {% if active.block.off %}<p>Diese Woche zählt wegen einer Pause nicht mit.{% if active.block.end < active.due %} Die nächste beginnt nach dem {{ active.block.end|date:"d.m." }}{% endif %}</p>
       {% elif active.block %}
-      <p><b>{{ active.block.count }} von {{ item.weekly }}</b> {% if item.weekly == 1 %}Einheit{% else %}Einheiten{% endif %} bis {{ active.block.end|date:"d.m." }}, automatisch aus deinen Trainings gezählt.</p>
+      <p><b>{{ active.block.count }} von {{ item.weekly }}</b> {% if item.weekly == 1 %}Einheit{% else %}Einheiten{% endif %} bis {{ active.block.end|date:"d.m." }}, automatisch aus deinen {% if item.strength %}Krafttrainings{% else %}Trainings{% endif %} gezählt.</p>
       <div class="progress"><progress aria-label="Einheiten in dieser Woche" max="100" value="{{ active.block.percent }}"></progress></div>
       {% else %}<p>Die Trainings sind gerade nicht abrufbar.</p>{% endif %}
     {% elif active.goal and not active.today.hand %}
@@ -47,6 +65,7 @@
     {% else %}<p class="state missed" role="status">Heute nicht geschafft. Morgen ist wieder ein Tag.</p>{% endif %}
     {% if active.week %}{% include "week.html" %}<small>{% if active.goal %}Stimmt ein Tag nicht? Tippe darauf, dann gilt deine Angabe statt der gezählten Schritte.{% else %}Vergessen oder vertippt? Tippe auf den Tag.{% endif %}</small>{% endif %}
     <p>{% if active.tally.counted %}Geschafft {% if item.weekly %}in{% else %}an{% endif %} <b>{{ active.tally.done }} von {{ active.tally.counted }}</b> {% if item.weekly %}Wochen{% else %}Tagen{% endif %} · {% endif %}{% if active.tally.missing %}{{ active.tally.missing }} {% if active.tally.missing == 1 %}Tag{% else %}Tage{% endif %} ohne Daten · {% endif %}läuft seit {{ item.start|date:"d.m.Y" }} · Auswertung ab {{ active.ready|date:"d.m.Y" }}</p>
+    {% if active.idea %}<details><summary>Warum das helfen kann</summary>{% include "why.html" with idea=active.idea %}</details>{% endif %}
     <details><summary>Ändern, pausieren, beenden</summary>
       <div class="actions"><a class="button" href="?bearbeiten={{ item.pk }}#neu">Bearbeiten</a>
       {% if not active.off %}<form method="post">{% csrf_token %}<input type="hidden" name="start" value="{{ today|date:'Y-m-d' }}"><button name="action" value="pause" class="quiet">Pause ab heute</button></form>{% endif %}</div>
@@ -58,9 +77,9 @@
   {% endwith %}{% else %}
   <section id="heute">
     <h2>Gerade läuft kein Versuch</h2>
-    <p>Such dir eine Sache aus, die du acht Wochen lang jeden Tag tun kannst. Immer nur eine, sonst weißt du am Ende nicht, woran es lag.</p>
+    <p>Such dir etwas aus, das du acht Wochen lang durchhältst. Das darf auch ein kleines Paket aus zwei oder drei Dingen sein. Dann siehst du, ob es zusammen reicht, aber nicht, was davon wie viel bringt.</p>
     {% if queue %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="start">
-      <div class="actions"><button name="id" value="{{ queue.0.pk }}">„{{ queue.0.title }}“ starten</button></div></form>
+      <div class="actions"><button name="id" value="{{ queue.0.0.pk }}">„{{ queue.0.0.title }}“ starten</button></div></form>
     {% else %}<div class="actions"><a class="button" href="#neu">Vorlagen ansehen</a></div>{% endif %}
   </section>
   {% endif %}
@@ -84,7 +103,7 @@
       </form>
     </details>
     <details id="pausen" {% if break_form.is_bound %}open{% endif %}><summary>Pausen{% if breaks %} ({{ breaks|length }}){% endif %}</summary>
-      <p>Feiertage, Urlaub, Krankheit: Diese Tage zählen in keiner Auswertung mit, beim Gewicht auch die Woche danach nicht. Das 7-Tage-Mittel und die Obergrenze zeigen weiter jede Messung.</p>
+      <p>Feiertage, Urlaub, Krankheit: Diese Tage zählen in keiner Auswertung mit, beim Gewicht auch die Woche danach nicht. Nur bei der Frage, ob dein Gewicht vor dem Start ruhig war, zählen sie. Das 7-Tage-Mittel und die Obergrenze zeigen weiter jede Messung.</p>
       {% if breaks %}<ul class="queue">{% for item in breaks %}<li><b>{{ item.start|date:"d.m.Y" }} – {% if item.end %}{{ item.end|date:"d.m.Y" }}{% else %}läuft noch{% endif %}</b><form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ item.pk }}">{% if not item.end %}<button name="action" value="resume" class="quiet">Weiter</button> {% endif %}<button name="action" value="remove_break" class="quiet" aria-label="Pause ab {{ item.start|date:'d.m.Y' }} entfernen">Entfernen</button></form></li>{% endfor %}</ul>{% endif %}
       <form class="fields" method="post" action="/versuche/#pausen">{% csrf_token %}{{ break_form.non_field_errors }}
         <div class="pair"><label>{{ break_form.start.label }}{{ break_form.start }}{{ break_form.start.errors }}</label>
@@ -96,14 +115,20 @@
   <section id="naechste">
     <h2>Als Nächstes</h2>
     <ul class="queue">
-      {% for item in queue %}<li><b>{{ item.title }}</b>
+      {% for item,idea in queue %}<li><b>{{ item.title }}</b>
         <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ item.pk }}">{% if not forloop.first %}<button name="action" value="up" class="quiet" aria-label="{{ item.title }} nach oben">↑</button> {% endif %}{% if not active %}<button name="action" value="start" class="quiet" aria-label="{{ item.title }} starten">Starten</button>{% endif %}</form>
-        <small>{% if item.what %}{{ item.what }} {% endif %}<a href="?bearbeiten={{ item.pk }}#neu" aria-label="{{ item.title }} ändern">Ändern</a></small></li>
+        <small>{% if item.what %}{{ item.what }} {% endif %}<a href="?bearbeiten={{ item.pk }}#neu" aria-label="{{ item.title }} ändern">Ändern</a></small>
+        {% if idea %}<details><summary>Warum das helfen kann</summary>{% include "why.html" %}</details>{% endif %}</li>
       {% empty %}<li><span>Noch nichts geplant.</span></li>{% endfor %}
     </ul>
     <details id="neu" {% if form_open or not queue and not active %}open{% endif %}><summary>{% if editing %}„{{ editing.title }}“ ändern{% else %}Neuer Versuch{% endif %}</summary>
-      {% if not editing %}<p>Nimm eine Vorlage und passe sie an, oder schreib etwas Eigenes.</p>
-      <div class="sports">{% for key,idea in ideas.items %}<a href="?idee={{ key }}#neu">{{ idea.title }}</a>{% endfor %}</div>{% endif %}
+      {% if idea %}<p>Vorlage „{{ idea.title }}“. Passe sie an, wie es für dich stimmt. <a href="?idee=#neu">Andere Vorlage</a></p>
+      <details><summary>Warum das helfen kann</summary>{% include "why.html" %}</details>
+      {% elif not editing %}<p>Nimm eine Vorlage und passe sie an, oder schreib unten etwas Eigenes. Zu jeder Vorlage steht, warum sie helfen kann und wie sicher das ist.</p>
+      <div class="templates">{% for key,idea in ideas.items %}<details><summary>{{ idea.title }}</summary>
+        <p>{{ idea.what }}</p>{% include "why.html" %}
+        <a class="button" href="?idee={{ key }}#neu" aria-label="Vorlage {{ idea.title }} übernehmen">Vorlage übernehmen</a></details>{% endfor %}</div>
+      <h3>Etwas Eigenes</h3>{% endif %}
       <form class="fields" method="post" action="/versuche/#neu">{% csrf_token %}{% if editing %}<input type="hidden" name="id" value="{{ editing.pk }}">{% endif %}
         {% for field in form %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}
         <div class="actions"><button name="action" value="save">Speichern</button>{% if editing %}<a class="button" href="/versuche/">Abbrechen</a>{% endif %}</div>
@@ -123,7 +148,8 @@
   <details class="note"><summary>So rechnen wir</summary>
   <p><b>Richtung.</b> Wir legen eine Gerade durch die Tagesmittel der letzten acht Wochen. „Steigt“ oder „sinkt“ steht dort nur, wenn der ganze mögliche Bereich dafür spricht. „Hält“ heißt: höchstens 0,9 kg pro Monat nach oben oder unten.</p>
   <p><b>Auswertung.</b> Wir vergleichen die Gerade im Versuch mit der Gerade aus bis zu acht Wochen davor. Die ersten sieben Tage zählen nicht, weil sich zuerst vor allem Wasser verschiebt. Pausen und die sieben Tage danach zählen auch nicht. Der mögliche Bereich ist doppelt so breit wie üblich gerechnet, weil das Gewicht von heute vom Gewicht gestern abhängt. „Wirkt“ steht dort nur, wenn der ganze Bereich dafür spricht.</p>
-  <p><b>Geschafft.</b> Offene Tage zählen als nicht geschafft, der heutige erst nach dem Tippen. Bei Trainings zählen nur volle Wochen ab dem Start. Mit Schrittziel zählt jeder Tag von selbst, sobald die Schritte reichen. Was du antippst, geht vor. Tage ohne Daten zählen nicht mit. Unter 70 Prozent gibt es kein Urteil.</p>
+  <p><b>Unruhiger Start.</b> Es gibt kein Urteil, wenn dein Gewicht in den bis zu acht Wochen vor dem Start um 0,5 kg pro Monat oder mehr gestiegen oder gesunken ist. Auch dann nicht, wenn die letzte Woche davor im Schnitt um 0,8 kg oder mehr von den Wochen davor abwich. Hier zählen Pausentage mit, weil eine Zunahme über die Feiertage danach oft wieder zurückgeht. Der Grund: Endet ein Anstieg von 1 kg pro Monat beim Start von allein, stünde sonst bei rund 70 von 100 nutzlosen Versuchen „wirkt“. Mit dieser Regel passiert das fast nie (eigene Rechnung mit erfundenen Verläufen).</p>
+  <p><b>Geschafft.</b> Offene Tage zählen als nicht geschafft, der heutige erst nach dem Tippen. Bei Trainings zählen nur volle Wochen ab dem Start, bei „Nur Krafttraining“ alles, was in Apple Health als Krafttraining steht. Mit Schrittziel zählt jeder Tag von selbst, sobald die Schritte reichen. Was du antippst, geht vor. Tage ohne Daten zählen nicht mit. Unter 70 Prozent gibt es kein Urteil.</p>
   <p><b>Was die Seite nicht weiß.</b> Sie sieht nur, was sich gleichzeitig geändert hat, nicht warum.</p></details>
 </section>
 {% endblock %}

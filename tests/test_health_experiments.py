@@ -86,6 +86,12 @@ def samples(monkeypatch):
         ]
         return calls
 
+    def rename(names):
+        """Workouts from the oldest on."""
+        for row, name in zip(reversed(rows[data.WORKOUTS]), names, strict=True):
+            row["name"] = name
+
+    fill.rename = rename
     return fill
 
 
@@ -334,9 +340,11 @@ def test_last_day_evaluation_and_extension(client, alice, tables, samples, today
 @pytest.mark.parametrize(
     "prior,during,ticks,first,word,text",
     [
-        (0.3, 0.0, 56, 56, "wirkt", "langsamer gestiegen"),
+        (0.0, -0.3, 56, 56, "wirkt", "langsamer gestiegen"),
+        (0.3, 0.0, 56, 56, "kein Urteil", "um 1,3 kg pro Monat gestiegen"),
+        (-0.3, 0.0, 56, 56, "kein Urteil", "um 1,3 kg pro Monat gesunken"),
         (0.0, 0.0, 56, 56, "wirkt nicht", "unwahrscheinlich"),
-        (0.3, 0.2, 56, 56, "nicht erkennbar", "messen lässt"),
+        (0.0, -0.1, 56, 56, "nicht erkennbar", "messen lässt"),
         (0.3, 0.0, 39, 56, "nicht erkennbar", "Zu selten umgesetzt"),
         (0.3, 0.0, 56, 14, "nicht erkennbar", "Zu wenige Messungen davor"),
     ],
@@ -361,6 +369,34 @@ def test_verdicts(
     assert later.status_code == 200
     assert later.context["result"] == page.context["active"]["result"]
     assert client.post(f"{PATH}{item.pk}/").status_code == 405
+
+
+def test_unsteady_start_explains_and_shows_no_numbers(
+    client, alice, tables, samples, today
+):
+    # Flat for seven weeks, two kilos more in the last one, then slowly back.
+    weights = line(START - 56 * DAY, 49, 80, 0) | line(START - 7 * DAY, 7, 82, 0)
+    samples(weights | line(START, 56, 82, -0.25))
+    run(tables, alice, ticks=every_day(START, 56))
+    today(START + 56 * DAY)
+    page = client.get(PATH)
+    result = page.context["active"]["result"]
+    assert result["word"] == "kein Urteil" and "range" not in result
+    text = page.content.decode()
+    assert "passt" in result["hint"] and '<a href="/versuche/#gewicht">' in text
+    assert ">wirkt" not in text
+
+
+def test_rise_only_in_the_last_week(client, alice, tables, samples, today):
+    weights = line(START - 28 * DAY, 28, 80, 0)
+    # A higher first half keeps the line flat although the last week is higher.
+    weights |= line(START - 56 * DAY, 28, 81.2, 0) | line(START - 7 * DAY, 7, 81.6, 0)
+    samples(weights | line(START, 56, 81.6, -0.25))
+    run(tables, alice, ticks=every_day(START, 56))
+    today(START + 56 * DAY)
+    result = client.get(PATH).context["active"]["result"]
+    assert result["word"] == "kein Urteil"
+    assert "In der Woche vor dem Start lag dein Gewicht 1,0 kg über" in result["text"]
 
 
 def test_result_names_the_previous_experiment(client, alice, tables, samples, today):
@@ -470,6 +506,27 @@ def test_weekly_target_counts_workouts(client, alice, tables, samples):
     assert "zählt wegen einer Pause nicht" in page.content.decode()
 
 
+def test_strength_target_counts_only_strength(client, alice, tables, samples, today):
+    calls = samples(workouts=[START + i * DAY for i in (0, 2, 7, 9, 22)])
+    names = ["Running", "Traditional Strength Training", "Functional Strength Training"]
+    names += ["Krafttraining", "Cycling"]
+    samples.rename(names)
+    item = run(tables, alice, weekly=2, strength=True)
+    page = client.get(PATH)
+    assert page.context["active"]["tally"][:2] == (1, 3)
+    assert page.context["active"]["block"]["count"] == 0
+    assert "aus deinen Krafttrainings gezählt" in page.content.decode()
+    today(START + 56 * DAY)
+    text = client.get(PATH).content.decode()
+    assert "Krafttrainings pro Woche: davor 0,0, im Versuch 0,4" in text
+    today(TODAY)
+    item.strength = None
+    item.save()
+    active = client.get(PATH).context["active"]
+    assert active["tally"][:2] == (2, 3) and active["block"]["count"] == 1
+    assert calls
+
+
 def test_step_goal_counts_by_itself_and_a_tap_overrides(client, alice, tables, samples):
     steps = {START + i * DAY: 9000 for i in range(21)}
     steps |= {TODAY - 2 * DAY: 7999, TODAY - DAY: 8000, TODAY: 3210}
@@ -539,8 +596,8 @@ def test_step_goal_without_influx_or_data(client, alice, tables, samples, monkey
 def test_missing_steps_are_not_misses(
     client, alice, tables, samples, today, missing, reason
 ):
-    weights = line(START - 60 * DAY, 60, 80, 0.4)
-    weights |= line(START, 56, 83, -0.4)
+    weights = line(START - 60 * DAY, 60, 80, 0)
+    weights |= line(START, 56, 80, -0.4)
     steps = {START + i * DAY: 9000 for i in range(missing, 56)}
     samples(weights, steps=steps)
     item = run(tables, alice, steps=8000)
@@ -560,7 +617,9 @@ def test_step_goal_form(client, alice, tables, samples):
     fields = {"title": "Walk", "days": "56"}
     for bad in ({"steps": "8"}, {"steps": "x"}, {"steps": "9000", "weekly": "3"}):
         assert post(client, "save", **fields, **bad).status_code == 400
+    fields["strength"] = "True"  # Means nothing without a weekly target.
     assert post(client, "save", steps="10.000", **fields).status_code == 302
+    assert tables.Experiment.objects.get().strength is None
     assert tables.Experiment.objects.get().steps == 10_000
 
 
@@ -571,10 +630,16 @@ def test_templates_and_editing(client, alice, tables, samples):
         form = page.context["form"]
         assert page.context["form_open"] and form["title"].value() == idea["title"]
         fields = {
-            name: form[name].value() or "" for name in ("title", "what", "weekly")
+            name: form[name].value() or ""
+            for name in ("title", "what", "weekly", "strength")
         }
         assert post(client, "save", days="56", **fields).status_code == 302
     assert tables.Experiment.objects.get(title__startswith="Dreimal").weekly == 3
+    strength = tables.Experiment.objects.get(title="Zweimal Kraft")
+    assert (strength.weekly, strength.strength) == (2, True)
+    form = client.get(PATH, {"bearbeiten": strength.pk}).context["form"]
+    assert '<option value="True" selected>' in str(form["strength"])
+    assert tables.Experiment.objects.filter(strength=True).count() == 1
     assert client.get(PATH, {"idee": "other"}).context["form"]["title"].value() is None
     planned = tables.Experiment.objects.first()
     page = client.get(PATH, {"bearbeiten": planned.pk})
@@ -595,6 +660,29 @@ def test_templates_and_editing(client, alice, tables, samples):
     assert "start" not in form.fields
     assert client.get(PATH, {"bearbeiten": "x"}).status_code == 200
     assert post(client, "unknown").status_code == 400
+
+
+def test_explanations_before_and_during_an_experiment(client, alice, tables, samples):
+    samples()
+    text = client.get(PATH).content.decode()
+    for idea in experiments.IDEAS.values():
+        assert idea["why"] in text and idea["expect"] in text and idea["sure"] in text
+        for _, url in idea["sources"]:
+            assert f'<a href="{url}" rel="noreferrer">' in text
+    assert "Immer nur eine" not in text and "ein kleines Paket" in text
+
+    alcohol, sleep = (experiments.IDEAS[key] for key in ("alkohol", "schlaf"))
+    # Reached by the name or the wording, both can be adapted.
+    run(tables, alice, title=alcohol["title"], what="Nur am Wochenende.")
+    tables.Experiment.objects.create(owner=alice, title="Um zehn", what=sleep["what"])
+    tables.Experiment.objects.create(owner=alice, title="Own", what="Own")
+    page = client.get(PATH, {"bearbeiten": 0})
+    assert page.context["active"]["idea"] is alcohol
+    assert [idea for _, idea in page.context["queue"]] == [sleep, None]
+    chosen = client.get(PATH, {"idee": "paket"}).content.decode()
+    assert experiments.IDEAS["paket"]["why"] in chosen
+    assert experiments.IDEAS["training"]["why"] not in chosen
+    assert client.get(PATH, {"idee": ""}).context["form_open"]
 
 
 def test_chart_line_stops_at_a_gap(client, alice, samples):

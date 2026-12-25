@@ -1,0 +1,5 @@
+<p><b>Warum es helfen kann.</b> {{ idea.why }}</p>
+<p><b>Was du erwarten kannst.</b> {{ idea.expect }}</p>
+<p><b>Wie sicher ist das?</b> {{ idea.sure }}</p>
+{% if idea.note %}<p><b>Gut zu wissen.</b> {{ idea.note }}</p>{% endif %}
+<p><b>Quellen:</b> {% for name,url in idea.sources %}<a href="{{ url }}" rel="noreferrer">{{ name }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>

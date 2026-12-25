@@ -1,6 +1,10 @@
 """Fixed values for the experiment rules. Every number is invented."""
 
+import random
 from datetime import date, timedelta
+from math import exp
+
+import pytest
 
 from graphyard.health_site import trend
 
@@ -78,12 +82,114 @@ def test_verdict():
     rising = trend.Slope(1.2, 0.25, 50, 56)
     flat = trend.Slope(0.0, 0.25, 45, 49)
     unsure = trend.Slope(0.8, 0.5, 20, 21)
-    assert trend.verdict(rising, flat, 0.9).word == "wirkt"
-    assert trend.verdict(flat, flat, 0.9).word == "wirkt nicht"
-    assert trend.verdict(rising, unsure, 0.9).word == "nicht erkennbar"
-    assert trend.verdict(rising, flat, 0.69).reason == "zu selten umgesetzt"
-    assert trend.verdict(rising, None, 0.9).reason == "zu wenige Messungen im Versuch"
-    assert trend.verdict(None, flat, 0.9).reason == "zu wenige Messungen davor"
+    assert trend.verdict(rising, flat, 0.9, True).word == "wirkt"
+    assert trend.verdict(flat, flat, 0.9, True).word == "wirkt nicht"
+    assert trend.verdict(rising, unsure, 0.9, True).word == "nicht erkennbar"
+    assert trend.verdict(rising, flat, 0.69, True).reason == "zu selten umgesetzt"
+    assert (
+        trend.verdict(rising, None, 0.9, True).reason
+        == "zu wenige Messungen im Versuch"
+    )
+    assert trend.verdict(None, flat, 0.9, True).reason == "zu wenige Messungen davor"
+    assert trend.verdict(rising, flat, 0.9, False).word == "kein Urteil"
+    assert trend.verdict(rising, flat, 0.9, False).reason == "unruhiger Start"
+    assert trend.verdict(rising, flat, 0.69, False).reason == "zu selten umgesetzt"
+
+
+def test_limits_of_a_steady_start():
+    for month, week, steady in (
+        (0.4, 0.7, True),
+        (-0.4, -0.7, True),
+        (0.5, 0, False),
+        (-0.5, 0, False),
+        (0, 0.8, False),
+        (0, -0.8, False),
+    ):
+        assert trend.Shift(month, week).steady is steady
+
+
+def test_a_gain_during_a_break_counts_before_the_start():
+    span = START - 56 * DAY, START - DAY
+    data = line(span[0], 42, 80, 0, wobble=0) | line(
+        START - 14 * DAY, 14, 82, 0, wobble=0
+    )
+    holidays = [(START - 14 * DAY, START - DAY)]
+    assert abs(trend.slope(data, *span, holidays).value) < 1e-9
+    shift = trend.shift(data, span, holidays)
+    assert shift.month > trend.STEADY and shift.week > trend.STEADY_WEEK
+    assert trend.shift({}, span) == trend.Shift()
+
+
+def simulate(level, runs=600):
+    """Share of "wirkt" in percent: without the rule, only by the slope, with both.
+
+    level gives the invented weight without noise, days count from the start.
+    The noise carries over from day to day (water) and one day in eight is missing.
+    """
+    rng = random.Random(5)
+    wrong = [0, 0, 0]
+    span = START - 56 * DAY, START - DAY
+    for _ in range(runs):
+        water, data = 0.0, {}
+        for i in range(-66, 56):
+            water = 0.6 * water + rng.gauss(0, 0.34)
+            if rng.random() < 0.88:
+                data[START + i * DAY] = 80 + level(i) + water + rng.gauss(0, 0.4)
+        prior = trend.slope(data, *span)
+        during = trend.slope(data, START + 7 * DAY, START + 55 * DAY)
+        shift = trend.shift(data, span)
+        rules = True, trend.Shift(shift.month).steady, shift.steady
+        for i, steady in enumerate(rules):
+            wrong[i] += trend.verdict(prior, during, 1, steady).word == "wirkt"
+    return [100 * count / runs for count in wrong]
+
+
+def rise(rate, end=0):
+    """Rises by rate kg per month until the day end, then stays."""
+    return lambda i: rate / trend.MONTH * min(0, i - end)
+
+
+def bump(kilos, days):
+    """Rises only in the last days before the start and slowly goes back."""
+    return lambda i: (
+        kilos * max(0, i + days) / days if i < 0 else kilos * exp(-i / 20)
+    )
+
+
+@pytest.mark.parametrize(
+    "level,shares",
+    [
+        (rise(0.5), (22, 3, 3)),
+        (rise(1), (73, 0, 0)),
+        (rise(3), (100, 0, 0)),
+        (bump(2, 14), (91, 16, 1)),
+        (bump(3, 7), (96, 42, 5)),
+        (bump(2, 7), (73, 46, 21)),
+        # A real effect of 0.9 kg per month after a calm start stays visible.
+        (lambda i: -0.9 / trend.MONTH * max(0, i), (62, 60, 59)),
+    ],
+)
+def test_useless_experiments_in_the_documentation(level, shares):
+    """The table in docs/health-site.md. Change both together."""
+    assert simulate(level) == pytest.approx(shares, abs=1)
+
+
+@pytest.mark.parametrize("rate", [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1, 1.5, 3])
+def test_useless_experiment_after_a_rise_is_no_success(rate):
+    # 5 percent is what the range allows anyway.
+    assert simulate(rise(rate))[2] <= 5
+    assert simulate(rise(rate, end=-21))[2] <= 5
+
+
+def test_steep_rise_that_flattens_is_no_success():
+    without, _, both = simulate(lambda i: 3 * (1 - exp(-(i + 56) / 30)))
+    assert without > 60 and both <= 5
+
+
+def test_small_effects_as_the_page_says():
+    # "Eine Wirkung von 0,3 kg im Monat ... in weniger als 10 von 100 Fällen"
+    share = simulate(lambda i: -0.3 / trend.MONTH * max(0, i), runs=2000)[2]
+    assert share < 10
 
 
 def test_seven_day_average_needs_three_days():

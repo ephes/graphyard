@@ -192,7 +192,15 @@ textarea { display:block; min-height:5.5rem; padding:.6rem .8rem; border:1px sol
 .fields .pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem }
 section > .note:first-child { margin-top:0 }
 .experiments summary { text-align:left; padding:.35rem 0 }
-.experiments details .sports { margin:.8rem 0 0 }
+.queue details { grid-column:1 / -1 }
+.queue summary { margin:0; font-size:.85rem }
+.templates { margin:.8rem 0 1.4rem; border-bottom:1px solid var(--border) }
+.templates details { border-top:1px solid var(--border) }
+.templates summary { margin:0; padding:.7rem 0; font-size:1rem }
+.templates .button { margin:1rem 0 }
+#warum { margin-bottom:1.2rem }
+#warum h3 { margin-top:1.2rem }
+#warum details p { max-width:46rem; margin:.3rem 0 }
 @media(min-width:46.01rem) {
   .cards.experiments { align-items:start; grid-auto-flow:dense }
   .experiments > section { grid-column:1 }

@@ -69,3 +69,10 @@ _LABELS = {
 
 def sport_label(name: str) -> str:
     return _LABELS.get(name, name)
+
+
+def is_strength(name: str) -> bool:
+    """Exports use Apple's names, some of them translated."""
+    return any(
+        word in name.casefold() for word in ("strength training", "krafttraining")
+    )

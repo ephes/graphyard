@@ -267,15 +267,26 @@ Woche, für bestehende Jahresziele gegebenenfalls ab Jahresbeginn.
 
 ### Versuche
 
-Unter `/versuche/` probierst du immer eine Sache auf einmal aus und siehst
-am Ende, ob sich die Richtung deines Gewichts geändert hat. Ein Versuch ist
-geplant, läuft oder ist beendet. Vorlagen füllen nur das Formular aus.
+Unter `/versuche/` probierst du eine Gewohnheit oder ein kleines Paket aus und
+siehst am Ende, ob es in den Alltag passt und ob sich die Richtung deines
+Gewichts geändert hat. Ein Versuch ist geplant, läuft oder ist beendet, und es
+läuft immer nur einer. Oben erklärt die Seite, was ein Versuch zeigen kann, was
+nicht und wann du in die Praxis gehen solltest.
+
+- **Vorlagen** füllen nur das Formular aus. Zu jeder steht, warum sie helfen
+  kann, was laut Studien zu erwarten ist, wie sicher das ist und woher die
+  Zahlen stammen. Texte und Quellen stehen in `ideas.py`. Eine Zahl nur
+  zusammen mit ihrer Quelle ändern. Dieselbe Erklärung steht beim geplanten und beim laufenden
+  Versuch, solange Name oder Beschreibung der Vorlage gleich geblieben sind.
+  Gespeichert wird die Zuordnung nicht.
 
 - **Abhaken.** Ein Tipp auf „Heute geschafft“ genügt. Die letzten sieben Tage
   lassen sich antippen und ändern (offen, geschafft, nicht geschafft). Der
   Knopf sendet den angezeigten Tag und den Zielzustand. Doppeltes Tippen oder
   eine Seite von gestern verfälscht nichts. Bei einem Wochenziel zählen
   stattdessen die erfassten Trainings in Sieben-Tage-Blöcken ab dem Start.
+  Mit „Nur Krafttraining“ zählen davon nur Einheiten, deren Name im Export
+  „Strength Training“ oder „Krafttraining“ enthält.
 - **Schrittziel.** Mit einem Ziel zwischen 500 und 100.000 Schritten zählt jeder
   Tag von selbst: geschafft ab dem Ziel, sonst nicht geschafft, heute bis dahin
   offen. Ein Tipp auf einen der letzten sieben Tage geht vor und ist
@@ -287,7 +298,8 @@ geplant, läuft oder ist beendet. Vorlagen füllen nur das Formular aus.
   Anzeigen nicht (Zeitgrenze fünf Sekunden je Verbindung oder Lesevorgang),
   fehlen nur Gewicht und Auswertung. Abhaken geht trotzdem.
 - **Pausen** (Feiertage, Reise, Krankheit) gehören zum Konto und gelten für
-  alle Versuche. Sie zählen weder bei den Häkchen noch bei Richtung und Auswertung.
+  alle Versuche. Sie zählen weder bei den Häkchen noch bei Richtung und Auswertung,
+  nur bei der Frage, ob das Gewicht vor dem Start ruhig war.
   Das 7-Tage-Mittel und die Obergrenze berücksichtigen weiter jede Messung,
   wie auf der Körperseite. Geplante
   Pausen brauchen ein Ende. „Weiter ab heute“ beim laufenden Versuch
@@ -315,20 +327,46 @@ Alle Rechnungen verwenden Tagesmittel nach Berliner Kalendertagen und stehen in
 | Richtung | letzte 56 Tage. „Steigt“ oder „sinkt“ nur, wenn der ganze Bereich dafür spricht. „Hält“ nur, wenn er ganz innerhalb von ± 0,9 kg liegt. |
 | Vergleich | 56 Tage vor dem Start, frühestens 7 Tage nach dem Start des vorigen Versuchs |
 | Urteil | Unterschied der Steigungen. Bereich ganz unter 0: „wirkt“. Untere Grenze über −0,9 kg: „wirkt nicht“. Sonst „nicht erkennbar“. |
+| Unruhiger Start | Kein Urteil, wenn das Gewicht im Vergleichszeitraum um mindestens 0,5 kg pro Monat gestiegen oder gesunken ist oder das Mittel der letzten 7 Tage um mindestens 0,8 kg vom Mittel der Tage davor abweicht. Beides auf 0,1 kg gerundet. Die Steigung gilt mit und ohne Pausentage, die größere zählt. |
 | Umsetzung | Häkchen ÷ zählende Tage. Offene Tage zählen als nicht geschafft, heute erst nach dem Tippen. Unter 70 % gibt es kein Urteil. Beim Wochenziel zählen volle Blöcke ohne Pausentage. |
 
 Vier Wochen reichen fürs Gewicht fast nie, acht für ein grobes Urteil. Der
 Vergleich zeigt nur, was sich gleichzeitig geändert hat, nicht die Ursache.
+
+#### Warum es bei unruhigem Start kein Urteil gibt
+
+Endet ein Anstieg von allein, sieht der flachere Verlauf danach wie ein Erfolg
+aus, auch wenn der Versuch nichts bewirkt. Die Grenzen stammen aus erfundenen
+Verläufen: je 600 Durchläufe, 56 Tage davor und 56 Tage nutzloser Versuch,
+Tagesschwankung mit Nachwirkung (0,6), Streuung 0,34 kg plus 0,4 kg je Messung, an 88 % der
+Tage gewogen. Anteil „wirkt“:
+
+| Verlauf | ohne Regel | nur 0,5 kg pro Monat | beide Grenzen |
+| --- | --- | --- | --- |
+| Anstieg 0,5 kg pro Monat, endet beim Start | 22 % | 3 % | 3 % |
+| Anstieg 1 kg pro Monat, endet beim Start | 73 % | 0 % | 0 % |
+| Anstieg 3 kg pro Monat, endet beim Start | 100 % | 0 % | 0 % |
+| 2 kg in den letzten 14 Tagen, geht langsam zurück | 91 % | 16 % | 1 % |
+| 3 kg in den letzten 7 Tagen, geht langsam zurück | 96 % | 42 % | 5 % |
+| 2 kg in den letzten 7 Tagen, geht langsam zurück | 73 % | 46 % | 21 % |
+
+Mit einer Grenze von 0,6 statt 0,5 kg pro Monat (ohne die Grenze für die letzte Woche)
+blieben beim Anstieg um 0,5 kg 6 % falsche Erfolge, mit 0,9 kg 18 %. Bei ruhigem Gewicht verhindert die Regel in etwa 6 % der Fälle ein
+Urteil, eine echte Wirkung von 0,9 kg pro Monat erkennt die Seite fast gleich oft
+(59 statt 62 %). Kurze Anstiege, die danach zurückgehen, erkennt sie nicht
+immer. Schwankt das Gewicht weniger als hier angenommen, führen auch leichte
+Anstiege unter 0,5 kg pro Monat häufiger zu „wirkt“. `tests/test_health_trend.py` rechnet die Tabelle nach.
 
 #### Tabellen und Sicherung
 
 Die Migration `0002_experiments` legt nur neue Tabellen an:
 `health_site_experiment`, `health_site_checkin`, `health_site_break` und
 `health_site_weightlimit`. `0003_experiment_steps` ergänzt die leere Spalte
-`steps` für das Schrittziel. Die Tabellen liegen in derselben SQLite-Datei wie die Konten
+`steps` für das Schrittziel, `0004_experiment_strength` die leere Spalte
+`strength` für „Nur Krafttraining“. Die Tabellen liegen in derselben SQLite-Datei wie die Konten
 und gehen mit deren Sicherung als ganze Datei mit. Die Datei enthält damit
 auch Haltegewicht, Häkchen und eigene Texte. Messwerte und Urteile speichert
-sie nicht. Ein älterer Stand der Seite ignoriert Tabellen und Spalte.
+sie nicht. Ein älterer Stand der Seite ignoriert Tabellen und Spalten.
 
 ## Synthetische Vorschau
 

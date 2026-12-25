@@ -1,4 +1,4 @@
-"""One change at a time: daily ticks, breaks, a weight limit and an honest result."""
+"""One experiment at a time: daily ticks, breaks, a weight limit and an honest result."""
 
 import re
 from collections import defaultdict
@@ -19,6 +19,8 @@ from . import data, trend
 from .charts import Mark, chart, decimal, whole
 from .daily import by_day
 from .dashboard import Workout, body_row
+from .ideas import IDEAS, S3, explained
+from .sports import is_strength
 from .trend import DAY, Span
 
 WEEKDAYS = "Mo Di Mi Do Fr Sa So".split()
@@ -28,39 +30,6 @@ DURATIONS = {
     84: "12 Wochen: besseres Urteil",
 }
 LONGEST = 364
-IDEAS: dict[str, dict[str, Any]] = {
-    "eiweiss": {
-        "title": "Eiweiß und Gemüse zuerst",
-        "what": "Bei jeder Hauptmahlzeit zuerst Eiweiß und Gemüse, dann den Rest.",
-    },
-    "mahlzeit": {
-        "title": "Eine feste Mahlzeit",
-        "what": "Mittags immer eines von drei leichten Essen, die vorher feststehen.",
-    },
-    "schritte": {
-        "title": "Mehr Schritte",
-        "what": "Nach dem Mittag- und Abendessen je 15 Minuten gehen.",
-        "steps": 8000,
-    },
-    "alkohol": {"title": "Kein Alkohol", "what": "Keinen Alkohol trinken."},
-    "schlaf": {
-        "title": "Mehr Schlaf",
-        "what": "Zu einer festen Zeit Bildschirme aus und eine Stunde früher ins Bett.",
-    },
-    "einkauf": {
-        "title": "Weniger Fertiges im Haus",
-        "what": "Mit Liste einkaufen. Süßes und Snacks nur in kleinen Packungen, nichts offen stehen lassen.",
-    },
-    "essensfenster": {
-        "title": "Festes Essensfenster",
-        "what": "Nur in einem festen Zeitraum am Tag essen. Bei Vorerkrankungen vorher ärztlich klären.",
-    },
-    "training": {
-        "title": "Dreimal Training pro Woche",
-        "what": "Drei Einheiten pro Woche, die Sportart ist egal.",
-        "weekly": 3,
-    },
-}
 MARKS = {
     "done": ("✓", "geschafft"),
     "missed": ("–", "nicht geschafft"),
@@ -130,6 +99,13 @@ class ExperimentForm(forms.Form):
             for n in range(1, 8)
         ],
     )
+    strength = forms.TypedChoiceField(
+        label="Welche Trainings zählen?",
+        required=False,
+        coerce=lambda value: value == "True",
+        empty_value=None,
+        choices=[("", "Jede Sportart"), ("True", "Nur Krafttraining")],
+    )
     steps = StepsField(
         label="Schrittziel pro Tag (leer: keins), zählt automatisch",
         min_value=500,
@@ -154,6 +130,12 @@ class ExperimentForm(forms.Form):
             del self.fields["start"]
         else:
             self.fields["start"].widget.attrs["max"] = today.isoformat()
+
+    def clean_strength(self) -> bool | None:
+        # Without a weekly target there is nothing to choose from.
+        return (
+            self.cleaned_data["strength"] if self.cleaned_data.get("weekly") else None
+        )
 
     def clean_steps(self) -> int | None:
         steps = self.cleaned_data["steps"]
@@ -443,6 +425,7 @@ class Loaded(NamedTuple):
     daily: dict[date, float]  # Mean weights
     sessions: list[date]
     steps: dict[date, float]
+    strength: list[date]  # The sessions that are strength training
 
 
 def load(
@@ -488,10 +471,20 @@ def load(
                 else []
             )
             return Loaded(
-                daily, [w.start.date() for w in sessions], by_day(walked, "step_count")
+                daily,
+                [w.start.date() for w in sessions],
+                by_day(walked, "step_count"),
+                [w.start.date() for w in sessions if is_strength(w.name)],
             )
     except (httpx.HTTPError, ValueError, KeyError):
         return None
+
+
+def counting(experiment, loaded: Loaded | None) -> list[date]:
+    """The sessions that count towards the weekly target."""
+    if loaded is None:
+        return []
+    return loaded.strength if experiment.strength else loaded.sessions
 
 
 def blocks(experiment, breaks: list[Span], today: date) -> list[Span]:
@@ -582,6 +575,10 @@ TEXTS = {
         "Der Unterschied ist kleiner als das, was sich in dieser Zeit messen lässt.",
         "Nicht erkennbar heißt nicht wirkungslos. Fällt es dir leicht, behalte es. Willst du es genauer wissen, verlängere.",
     ),
+    "unruhiger Start": (
+        "Das ist keine ruhige Vergleichszeit. Oft lässt so etwas von allein nach, und dann führt der Vergleich in die Irre: Nach einem Anstieg sieht selbst ein nutzloser Versuch wie ein Erfolg aus, nach einer Abnahme ein guter wie ein Fehlschlag.",
+        "Entscheide danach, ob es in deinen Alltag passt. Verlängern ändert an der Vergleichszeit nichts.",
+    ),
     "zu selten umgesetzt": (
         "Zu selten umgesetzt: Unter 70 Prozent sagt das Gewicht nichts über den Versuch.",
         "Vielleicht war die Regel zu schwer. Eine kleinere Regel ist ein guter nächster Versuch.",
@@ -601,6 +598,14 @@ TEXTS = {
 }
 
 
+def moved(shift: trend.Shift) -> str:
+    if abs(shift.month) >= trend.STEADY:
+        way = "gestiegen" if shift.month > 0 else "gesunken"
+        return f"Vor dem Start ist dein Gewicht um {decimal(abs(shift.month))} kg pro Monat {way}."
+    way = "über" if shift.week > 0 else "unter"
+    return f"In der Woche vor dem Start lag dein Gewicht {decimal(abs(shift.week))} kg {way} dem Mittel der Wochen davor."
+
+
 def result(
     experiment,
     others: list,
@@ -613,17 +618,22 @@ def result(
     earlier = [o for o in others if o.start and o.start < experiment.start]
     span = trend.before(experiment.start, [o.start for o in earlier])
     prior = trend.slope(daily, *span, breaks)
+    shift = trend.shift(daily, span, breaks)
     during = trend.slope(daily, experiment.start + trend.RUN_IN * DAY, last, breaks)
     verdict = trend.verdict(
-        prior, during, done.done / done.counted if done.counted else 0
+        prior, during, done.done / done.counted if done.counted else 0, shift.steady
     )
     if done.counted < trend.MIN_DONE * (done.counted + done.missing):
         verdict = trend.Verdict("nicht erkennbar", "zu wenige Schrittdaten")
     text, hint = TEXTS[verdict.reason or verdict.word]
+    unsteady = verdict.reason == "unruhiger Start"
+    if unsteady:
+        text = f"{moved(shift)} {text}"
     context: dict[str, Any] = {
         "word": verdict.word,
         "text": text,
         "hint": hint,
+        "unsteady": unsteady,
         "short": (last - experiment.start).days + 1 < 49,
         "sessions": [
             frequency(sessions, span, breaks),
@@ -772,11 +782,12 @@ def week(
 def active_context(
     experiment, breaks: list[Span], today: date, loaded: Loaded | None
 ) -> dict:
-    sessions = loaded.sessions if loaded else None
+    sessions = counting(experiment, loaded)
     steps = loaded.steps if loaded else None
     finished = today > due(experiment)
     context: dict[str, Any] = {
         "item": experiment,
+        "idea": explained(experiment),
         "finished": finished,
         "day": (today - experiment.start).days + 1,
         "due": due(experiment),
@@ -789,7 +800,7 @@ def active_context(
         context["today"] = context["week"][-1]
         context["late"] = finished and any(d["tickable"] for d in context["week"])
     if loaded or not (experiment.weekly or experiment.steps):
-        context["tally"] = tally(experiment, breaks, today, sessions or [], steps)
+        context["tally"] = tally(experiment, breaks, today, sessions, steps)
     if experiment.steps:
         context["goal"] = whole(experiment.steps)
         if steps and today in steps:
@@ -797,7 +808,7 @@ def active_context(
                 "count": whole(steps[today]),
                 "percent": min(100, int(100 * steps[today] / experiment.steps)),
             }
-    if experiment.weekly and not finished and sessions is not None:
+    if experiment.weekly and not finished and loaded:
         first = today - (context["day"] - 1) % 7 * DAY
         count = sum(first <= day <= today for day in sessions)
         context["block"] = {
@@ -831,8 +842,8 @@ def details(request: HttpRequest, account: dict[str, str], pk: int) -> HttpRespo
     )
     context: dict[str, Any] = {"item": experiment, "last": experiment.end}
     if loaded:
-        daily, sessions, steps = loaded
-        done = tally(experiment, breaks, today, sessions, steps)
+        daily, sessions = loaded.daily, counting(experiment, loaded)
+        done = tally(experiment, breaks, today, sessions, loaded.steps)
         plot = weight_plot(daily, (first, experiment.end), experiment, breaks)
         context.update(
             tally=done,
@@ -886,7 +897,12 @@ def page(
     active = active_context(current, breaks, today, loaded) if current else None
     if active and finished and loaded:
         active["result"] = result(
-            current, everything, daily, loaded.sessions, breaks, active["tally"]
+            current,
+            everything,
+            daily,
+            counting(current, loaded),
+            breaks,
+            active["tally"],
         )
     saved = WeightLimit.objects.filter(owner=owner).first()
     weight = weight_context(daily, today, current, breaks, saved)
@@ -896,7 +912,8 @@ def page(
         r"[1-9][0-9]{0,17}", key := request.GET.get("bearbeiten", "")
     ):
         editing = next((e for e in everything if e.pk == int(key) and not e.end), None)
-    idea = IDEAS.get(request.GET.get("idee", ""))
+    chosen = request.GET.get("idee")
+    idea = None if editing or rejected else IDEAS.get(chosen or "")
     initial = (
         {name: getattr(editing, name) for name in ExperimentForm.base_fields}
         if editing
@@ -917,7 +934,7 @@ def page(
         "offline": loaded is None,
         "weight": weight,
         "saved": saved,
-        "queue": [e for e in everything if not e.start],
+        "queue": [(e, explained(e)) for e in everything if not e.start],
         "past": [
             # The list reads no recorded data.
             (e, None if e.weekly or e.steps else tally(e, breaks, today, []))
@@ -926,11 +943,13 @@ def page(
         ],
         "breaks": Break.objects.filter(owner=owner).order_by("-start"),
         "ideas": IDEAS,
+        "guideline": S3,
+        "idea": idea,
         "form": ExperimentForm(editing, today, initial=initial),
         "break_form": BreakForm(today),
         "limit_form": LimitForm(initial=limits, auto_id="grenze_%s"),
         **rejected,
         "editing": editing,
-        "form_open": bool(editing or idea or "form" in rejected),
+        "form_open": bool(editing or chosen is not None or "form" in rejected),
     }
     return render(request, "experiments.html", context, status=400 if rejected else 200)

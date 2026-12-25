@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
     """Every state of the experiments page. Seeds are picked to show each result."""
+    from graphyard.health_site.ideas import IDEAS
     from graphyard.health_site.models import Break, Experiment, WeightLimit
 
     result = {}
@@ -51,7 +52,9 @@ def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
                     0,
                     {
                         "_time": f"{when}T09:30:00Z",
-                        "name": "Running",
+                        "name": "Traditional Strength Training"
+                        if when.weekday() == 3
+                        else "Running",
                         "duration": "1800",
                     },
                 )
@@ -64,12 +67,14 @@ def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
             )
 
         if more.get("running", True):
+            idea = IDEAS[more.get("idea", "eiweiss")]
             current = add(
-                "Eiweiß und Gemüse zuerst",
-                "Bei jeder Hauptmahlzeit zuerst Eiweiß und Gemüse, dann den Rest.",
+                idea["title"],
+                idea["what"],
                 start=start,
                 days=days,
                 weekly=more.get("weekly"),
+                strength=more.get("strength"),
                 steps=more.get("steps"),
             )
             if current.steps:
@@ -117,17 +122,27 @@ def experiment_pages(client, user, today, fixtures) -> dict[str, str]:
     shoot("done", limit=77, ticked=1, shows="✓ Heute geschafft")
     shoot("break", limit=77, off=True, shows="Diese Tage zählen nicht")
     shoot("weekly", weekly=3, shows="automatisch aus deinen Trainings")
-    shoot("steps", steps=8000, shows="automatisch aus Apple Health gezählt")
+    strength = {"idea": "kraft", "weekly": 2, "strength": True}
+    shoot("strength", **strength, shows="automatisch aus deinen Krafttrainings")
+    shoot(
+        "steps",
+        idea="schritte",
+        steps=8000,
+        shows="automatisch aus Apple Health gezählt",
+    )
     shoot("limit", slopes=(0.2, 0.35), limit=75, shows="Zeit zum Gegensteuern")
     shoot("edit", query="edit", shows="Mit allen Häkchen löschen")
     ended = {"age": 56, "limit": 78}
-    shoot("works", slopes=(0.25, -0.05), seed=6, **ended, shows=">wirkt<")
-    shoot("unclear", slopes=(0.2, 0.08), seed=4, **ended, shows=">nicht erkennbar<")
+    shoot("works", slopes=(0.0, -0.3), seed=6, **ended, shows=">wirkt<")
+    shoot("unclear", slopes=(0.05, -0.05), seed=4, **ended, shows=">nicht erkennbar<")
+    # A steep rise that ends by itself. Without the rule this would read "wirkt".
+    shoot("unsteady", slopes=(0.4, 0.0), seed=6, **ended, shows=">kein Urteil<")
     shoot("no-effect", slopes=(0.05, 0.08), seed=7, **ended, shows=">wirkt nicht<")
     shoot("steps-result", steps=7000, **ended, shows="ohne Daten")
     shoot("short", miss=4, age=30, days=28, shows="Weniger als sieben Wochen")
     shoot("past", query="past", age=2, history=200, shows="Alle Versuche")
     shoot("template", path="?idee=training", shows="Dreimal Training")
+    shoot("templates", path="?idee=", shows="Vorlage übernehmen")
     first = {"running": False, "planned": False, "age": 8, "history": 4}
     shoot("first-visit", **first, shows="Gerade läuft kein Versuch")
     with patch.dict(fixtures, {"offline": True}):

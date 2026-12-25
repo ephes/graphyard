@@ -19,6 +19,12 @@ MIN_SHARE = 0.5  # Weighed at least every second day.
 SPREAD = 2.0  # Widens the error because consecutive days depend on each other.
 Z = 1.645  # 90 percent range.
 RELEVANT = 0.9  # kg per month. Smaller differences do not matter in daily life.
+# No verdict if the weight moved before the start: by this much per month, or in
+# the last week against the weeks before. Such a rise often ends by itself, and
+# then a useless experiment looks like a success. Invented courses justify both
+# numbers, see docs/health-site.md and tests/test_health_trend.py.
+STEADY = 0.5
+STEADY_WEEK = 0.8
 MIN_DONE = 0.7  # Below this share the experiment did not really happen.
 
 Span = tuple[date, date]
@@ -105,7 +111,31 @@ class Verdict:
     high: float = 0
 
 
-def verdict(prior: Slope | None, during: Slope | None, done: float) -> Verdict:
+@dataclass(frozen=True)
+class Shift:
+    """Movement before a start, rounded as shown."""
+
+    month: float = 0  # kg per month
+    week: float = 0  # Mean of the last week minus the weeks before it
+
+    @property
+    def steady(self) -> bool:
+        return abs(self.month) < STEADY and abs(self.week) < STEADY_WEEK
+
+
+def shift(daily: dict[date, float], span: Span, breaks: Iterable[Span] = ()) -> Shift:
+    """Breaks count here too: a gain over the holidays fades after the start."""
+    slopes = slope(daily, *span, breaks), slope(daily, *span)
+    month = max((round(s.value, 1) for s in slopes if s), key=abs, default=0.0)
+    last = average(daily, span[1])
+    rest = [kg for day, kg in daily.items() if span[0] <= day <= span[1] - RUN_IN * DAY]
+    week = round(last - mean(rest), 1) if last is not None and rest else 0.0
+    return Shift(month, week)
+
+
+def verdict(
+    prior: Slope | None, during: Slope | None, done: float, steady: bool
+) -> Verdict:
     """Difference of the slopes. Negative means rising less than before."""
     if done < MIN_DONE:
         return Verdict("nicht erkennbar", "zu selten umgesetzt")
@@ -113,6 +143,8 @@ def verdict(prior: Slope | None, during: Slope | None, done: float) -> Verdict:
         return Verdict("nicht erkennbar", "zu wenige Messungen im Versuch")
     if prior is None:
         return Verdict("nicht erkennbar", "zu wenige Messungen davor")
+    if not steady:
+        return Verdict("kein Urteil", "unruhiger Start")
     change = during.value - prior.value
     error = sqrt(prior.error**2 + during.error**2)
     low, high = change - Z * error, change + Z * error
