@@ -1298,3 +1298,37 @@ def test_96th_day_refreshes_and_97th_expires(monkeypatch, pipeline, days):
         assert read() == {"changed", "old"}
         now += 61
         assert read() == {"changed", "backfill"}
+
+
+def test_one_reading_exported_exactly_and_rounded_counts_once():
+    window = dashboard.Period(date(2024, 3, 1), date(2024, 3, 2), "custom")
+    rows = [
+        {"_time": f"2024-03-{stamp}:00Z", "metric": metric, "_value": str(value)}
+        for stamp, metric, value in (
+            ("01T06:00", "weight_body_mass", 80.04),
+            ("01T06:00", "weight_body_mass", 80),
+            ("01T06:00", "body_fat_percentage", 20.049),
+            ("01T06:00", "body_fat_percentage", 20.04900000000001),
+            ("01T06:00", "body_fat_percentage", 20),
+            ("01T20:00", "weight_body_mass", 83),
+            ("02T06:00", "weight_body_mass", 80),
+            ("02T06:00", "weight_body_mass", 80.1),
+            ("02T06:00", "body_fat_percentage", 20),
+        )
+    ]
+    metrics = {m["key"]: m for m in dashboard.body_context(rows, window)}
+    # The second day has two different weights, so there is no pair.
+    assert [value for _, value in metrics["fat_mass"]["samples"]] == ["16,0"]
+    assert metrics["body_fat_percentage"]["count"] == "2"
+    assert metrics["weight_body_mass"]["count"] == "4"
+    first_day = metrics["weight_body_mass"]["plot"]["dots"][0]["label"]
+    assert first_day.endswith("Trend 81,5 kg")
+
+
+@pytest.mark.parametrize(("copy", "count"), [("20.05", 1), ("20.05005", 2)])
+def test_copies_are_at_most_half_a_decimal_apart(copy, count):
+    rows = [
+        {"_time": "2024-03-01T06:00:00Z", "metric": "height", "_value": value}
+        for value in ("20", copy)
+    ]
+    assert len(dashboard.readings(rows)["height"]) == count

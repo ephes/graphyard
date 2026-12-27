@@ -94,6 +94,12 @@ passenden Diagramm. Die Tabelle hat eine Zeile je Messzeitpunkt und eine
 Spalte je Körpermaß. Verschiedene Werte zum selben Zeitpunkt stehen in einer Zelle, gleiche einmal.
 Sekunden erscheinen nur, wenn sie zwei Zeilen unterscheiden.
 
+Manche Quellen legen eine Messung mehrfach ab, etwa genau und auf eine
+Nachkommastelle gerundet. Liegen alle Werte eines Körpermaßes zum selben Zeitpunkt höchstens
+0,05 auseinander, gelten sie als eine Messung mit ihrem Mittelwert. Das gilt
+für Anzahl, Tagesmittel, Fettmasse und die Auswertung der Versuche. Bei
+größerem Abstand bleiben alle Werte erhalten.
+
 Die Seite liest [Einzelwerte](health-auto-export.md) aus `health_metric`
 (Feld `qty`) über die Sample-Serien hinweg.
 
@@ -283,7 +289,8 @@ nicht und wann du in die Praxis gehen solltest.
 - **Abhaken.** Ein Tipp auf „Heute geschafft“ genügt. Die letzten sieben Tage
   lassen sich antippen und ändern (offen, geschafft, nicht geschafft). Der
   Knopf sendet den angezeigten Tag und den Zielzustand. Doppeltes Tippen oder
-  eine Seite von gestern verfälscht nichts. Bei einem Wochenziel zählen
+  eine Seite von gestern verfälscht nichts. Mehrere schnelle Tipps
+  nacheinander speichert der Server der Reihe nach. Bei einem Wochenziel zählen
   stattdessen die erfassten Trainings in Sieben-Tage-Blöcken ab dem Start.
   Mit „Nur Krafttraining“ zählen davon nur Einheiten, deren Name im Export
   „Strength Training“ oder „Krafttraining“ enthält.

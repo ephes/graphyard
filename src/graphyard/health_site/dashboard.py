@@ -84,19 +84,36 @@ def body_row(row: dict[str, str]) -> dict[str, str]:
     return {k: row[k] for k in ("metric", "_time", "_value")}
 
 
+# Some sources store one reading twice: as measured and rounded to one decimal.
+SAME_READING = 0.05 + 1e-9  # 20.05 - 20 is a little more than 0.05.
+
+
+def readings(rows: list[dict[str, str]]) -> dict[str, list[tuple[str, float]]]:
+    """UTC timestamp and value per metric. Copies of one reading count once."""
+    instants: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for row in rows:
+        instants[row["metric"], row["_time"]].append(float(row["_value"]))
+    result: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    for (metric, stamp), values in instants.items():
+        if len(values) > 1 and max(values) - min(values) <= SAME_READING:
+            values = [mean(values)]
+        result[metric].extend((stamp, value) for value in values)
+    return result
+
+
 def body_context(rows: list[dict[str, str]], window: Period) -> list[dict]:
     series: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
     # Flux returns UTC timestamps. Pair before converting to local days or
     # averaging, including across the repeated hour at the end of DST.
     weights: dict[str, set[float]] = defaultdict(set)
     percentages: dict[str, set[float]] = defaultdict(set)
-    for row in rows:
-        key, stamp, value = row["metric"], row["_time"], float(row["_value"])
-        series[key].append((data.local(stamp), value))
-        if key == "weight_body_mass":
-            weights[stamp].add(value)
-        elif key == "body_fat_percentage":
-            percentages[stamp].add(value)
+    for key, samples in readings(rows).items():
+        for stamp, value in samples:
+            series[key].append((data.local(stamp), value))
+            if key == "weight_body_mass":
+                weights[stamp].add(value)
+            elif key == "body_fat_percentage":
+                percentages[stamp].add(value)
     for stamp, values in percentages.items():
         kg = weights.get(stamp)
         if kg and len(kg) == len(values) == 1:

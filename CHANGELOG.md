@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fix three errors on the [health dashboard](docs/health-site.md#körper).
+  Copies of one body reading at the same instant (as measured and rounded, at
+  most 0.05 apart) count once. Before, they looked like conflicting values, so
+  the fat mass of those days was missing, and they were counted several times
+  in the number of readings and the daily mean. Quick taps on several days of
+  an experiment are all saved. Before, parallel requests could fail with
+  "Daten derzeit nicht verfügbar" and lose a tick, because SQLite refused the
+  second transaction. Tapping "Speichern" twice plans a new experiment only
+  once. No migration.
+
 - Explain the experiments on the health dashboard: what one can and cannot
   show, and for each template why it may help, what studies found, how sure
   that is and the sources. The explanation stays available for planned and

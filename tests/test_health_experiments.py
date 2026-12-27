@@ -1,5 +1,8 @@
 """Experiments page with invented weights, workouts and accounts only."""
 
+import os
+import subprocess
+import sys
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -720,3 +723,94 @@ def test_migrations_match_the_models(tables):
         loader.project_state(), ProjectState.from_apps(apps)
     ).changes(graph=loader.graph, trim_to_apps={"health_site"})
     assert "health_site" not in changes
+
+
+def test_rounded_copies_do_not_shift_the_daily_mean(monkeypatch):
+    rows = [
+        {"_time": f"{TODAY}T{time}:00Z", "metric": "weight_body_mass", "_value": kg}
+        for time, kg in (("06:00", "80.02"), ("06:00", "80"), ("20:00", "83.01"))
+    ]
+    monkeypatch.setattr(data, "history", lambda *args: rows)
+    loaded = experiments.load("alice", {}, TODAY, TODAY, workouts=False, steps=False)
+    assert loaded and loaded.daily == {TODAY: pytest.approx(81.51)}
+
+
+def test_saving_twice_plans_one_experiment(client, alice, tables, samples):
+    samples()
+    fields = {"title": "Example", "what": "Walk", "days": "56"}
+    for _ in range(2):
+        assert post(client, "save", **fields).status_code == 302
+    assert tables.Experiment.objects.count() == 1
+    # Planning it again after something else is a decision, in any order.
+    post(client, "save", **{**fields, "days": "84"})
+    post(client, "up", id=tables.Experiment.objects.get(days=84).pk)
+    post(client, "save", **fields)
+    assert [e.days for e in tables.Experiment.objects.order_by("position")] == [
+        84,
+        56,
+        56,
+    ]
+
+
+# Two taps in a row reach the server at the same time. A file is needed because
+# an in-memory database has no locks between connections.
+TWO_TAPS = """
+import django, threading
+django.setup()
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
+from django.test import Client
+from graphyard.health_site import experiments
+from graphyard.health_site.models import CheckIn, Experiment
+
+call_command("migrate", verbosity=0)
+owner = get_user_model().objects.create_user("alice")
+today = experiments.current_day()
+start = today - timedelta(days=9)
+item = Experiment.objects.create(owner=owner, title="Example", start=start)
+clients = [Client(), Client()]
+for client in clients:
+    client.force_login(owner)
+both_read = threading.Barrier(2)
+own = experiments.own
+
+def slow(*args):
+    found = own(*args)
+    try:
+        both_read.wait(timeout=0.5)
+    except threading.BrokenBarrierError:
+        pass
+    return found
+
+experiments.own = slow
+
+def tap(i):
+    day = today - timedelta(days=i)
+    fields = {"action": "check", "id": item.pk, "day": day, "done": "1"}
+    return clients[i].post("/versuche/", fields, secure=True).status_code
+
+with ThreadPoolExecutor(2) as pool:
+    print(*pool.map(tap, range(2)), CheckIn.objects.count())
+"""
+
+
+def test_two_quick_taps_are_both_saved(tmp_path):
+    env = {
+        **os.environ,
+        "DJANGO_SETTINGS_MODULE": "graphyard.health_site.settings",
+        "HEALTH_SECRET_KEY": "test-key",
+        "HEALTH_HOST": "testserver",
+        "HEALTH_ORG": "example",
+        "HEALTH_ACCOUNTS": '{"alice": {"bucket": "private", "token": "fixture"}}',
+        "HEALTH_DATABASE": str(tmp_path / "db.sqlite3"),
+    }
+    result = subprocess.run(
+        [sys.executable, "-c", TWO_TAPS],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.stdout.split() == ["302", "302", "2"], result.stderr

@@ -12,6 +12,9 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": os.environ["HEALTH_DATABASE"],
+        # Quick taps arrive in parallel. A transaction that reads before it
+        # writes must wait for the other one, otherwise SQLite refuses it.
+        "OPTIONS": {"transaction_mode": "IMMEDIATE"},
     }
 }
 

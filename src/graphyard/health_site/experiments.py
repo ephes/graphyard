@@ -18,7 +18,7 @@ from django.urls import reverse
 from . import data, trend
 from .charts import Mark, chart, decimal, whole
 from .daily import by_day
-from .dashboard import Workout, body_row
+from .dashboard import Workout, body_row, readings
 from .ideas import IDEAS, S3, explained
 from .sports import is_strength
 from .trend import DAY, Span
@@ -277,7 +277,15 @@ def save(owner, post: QueryDict, today: date) -> str:
     if not form.is_valid():
         raise Rejected(form=form, editing=experiment)
     if experiment is None:
-        last = Experiment.objects.filter(owner=owner).order_by("-position").first()
+        owned = Experiment.objects.filter(owner=owner)
+        newest = owned.order_by("-pk").first()
+        if (
+            newest
+            and newest.start is None
+            and all(getattr(newest, k) == v for k, v in form.cleaned_data.items())
+        ):
+            return "naechste"  # The second of two quick taps.
+        last = owned.order_by("-position").first()
         experiment = Experiment(owner=owner, position=last.position + 1 if last else 1)
     for name, value in form.cleaned_data.items():
         setattr(experiment, name, value)
@@ -445,10 +453,8 @@ def load(
                 client, username, account, data.BODY, first - 6 * DAY, last, body_row
             )
             weighed: dict[date, list[float]] = defaultdict(list)
-            for row in rows:
-                if row["metric"] == "weight_body_mass":
-                    day = data.local(row["_time"]).date()
-                    weighed[day].append(float(row["_value"]))
+            for stamp, kg in readings(rows)["weight_body_mass"]:
+                weighed[data.local(stamp).date()].append(kg)
             daily = {day: mean(values) for day, values in weighed.items()}
             sessions = (
                 data.history(
