@@ -1,16 +1,24 @@
+from datetime import timedelta
 import json
 import logging
 
 import pytest
+from django.db import OperationalError
+from django.utils import timezone
 from influxdb_client.rest import ApiException
 
 from graphyard import influx
+from graphyard.models import PipelineHeartbeat
 
+pytestmark = pytest.mark.django_db
 
 URL = "/v1/health-auto-export"
 TOKEN = "fixture_" * 5
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 DATE = "2026-01-03 14:15:16 +0100"
+SAMPLE = {
+    "data": {"metrics": [{"name": "body_mass", "data": [{"date": DATE, "qty": 42.5}]}]}
+}
 
 
 @pytest.fixture(autouse=True)
@@ -313,3 +321,51 @@ def test_daily_values_are_replaced_by_calendar_day(client, writes):
         key + "9000.5 1774699200000000000",
         key + "-1 1774785600000000000",
     ]
+
+
+def test_health_reports_only_the_age_of_the_last_stored_export(
+    client, settings, writes, monkeypatch
+):
+    monkeypatch.setattr("graphyard.views.influx_health", lambda: {"status": "pass"})
+
+    def component():
+        response = client.get("/v1/health")
+        assert "body_mass" not in response.text
+        # An old export must not look like a broken monitoring pipeline.
+        assert response.json()["status"] == overall
+        return response.json()["components"].get("health_export")
+
+    overall = client.get("/v1/health").json()["status"]
+    # Nothing that fails or stores nothing counts as an arrival.
+    assert push(client, SAMPLE, {}).status_code == 401
+    assert push(client, {"data": {"unrelated": [1]}}).status_code == 400
+    assert push(client, {"data": {"metrics": []}}).status_code == 204
+    assert component() == {"last_success": None, "age_seconds": None}
+
+    assert push(client, SAMPLE).status_code == 204
+    heartbeat = PipelineHeartbeat.objects.get(name="health_export")
+    assert (heartbeat.last_error, heartbeat.details) == ("", {})
+    fresh = component()
+    assert set(fresh) == {"last_success", "age_seconds"} and fresh["age_seconds"] < 60
+
+    old = timezone.now() - timedelta(days=4)
+    PipelineHeartbeat.objects.update(last_success=old)
+    assert component()["last_success"] == old.isoformat()
+    assert component()["age_seconds"] >= 4 * 86400
+    assert push(client, SAMPLE).status_code == 204
+    assert component()["age_seconds"] < 60
+
+    settings.GRAPHYARD_HEALTH_EXPORT_TOKEN = ""
+    assert component() is None
+
+
+def test_failed_heartbeat_keeps_the_stored_export(client, writes, monkeypatch, caplog):
+    def locked(*args, **kwargs):
+        raise OperationalError("database is locked")
+
+    monkeypatch.setattr("graphyard.health_auto_export.record_heartbeat", locked)
+    with caplog.at_level(logging.WARNING):
+        assert push(client, SAMPLE).status_code == 204
+    assert len(writes) == 1
+    assert "Health export heartbeat failed" in caplog.text
+    assert "42.5" not in caplog.text

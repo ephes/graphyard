@@ -1274,7 +1274,7 @@ roll back the transaction and decide whether to retry.
 Health resolves the lazy session login first, outside the snapshot (Django may write
 the session while resolving it, which a read-only PostgreSQL transaction refuses), and
 then materializes heartbeats and condition counts in one short database snapshot.
-One query fetches the three named heartbeats, and one aggregate query fetches all
+One query fetches the three pipeline heartbeats and the one of the health export, and one aggregate query fetches all
 condition counts. Session lookup failures and snapshot read failures both count as
 failed database evidence. SQLite's
 configured `BEGIN IMMEDIATE` briefly reserves the writer (WAL/deferred readers use
@@ -1292,7 +1292,9 @@ reused after logout; anonymous failures keep the reduced projection.
 These endpoints need no credential, but unauthenticated callers get a reduced
 payload: `/v1/health` returns the overall `status`, `checked_at`, each
 component's `status` (pipelines also `last_success` and `age_seconds`) and the
-condition counts; `/v1/conditions` and `/v1/conditions/<id>` return `id`,
+condition counts. With the [health export receiver](docs/health-auto-export.md) enabled,
+`components.health_export` holds only `last_success` and `age_seconds` of the last
+stored export and never changes the overall status; `/v1/conditions` and `/v1/conditions/<id>` return `id`,
 `name`, `status` and `last_evaluated` per condition plus the `summary` counts.
 Messages, error texts, heartbeat details, the InfluxDB instance name, a
 condition's `config` and `last_value` can contain internal hosts, URLs and

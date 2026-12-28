@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `GET /v1/health` reports when the health export receiver last stored an export:
+  `components.health_export` with `last_success` and `age_seconds`, nothing else.
+  An external check can now notice that nothing arrives any more. The overall
+  status does not depend on it. No migration. See
+  [operation](docs/health-auto-export.md#betrieb-und-datenformat).
+
 - Fix three errors on the [health dashboard](docs/health-site.md#körper).
   Copies of one body reading at the same instant (as measured and rounded, at
   most 0.05 apart) count once. Before, they looked like conflicting values, so

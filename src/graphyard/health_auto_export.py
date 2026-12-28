@@ -9,6 +9,7 @@ import math
 from typing import Any
 
 from django.conf import settings
+from django.db import DatabaseError
 from django.http import HttpRequest, HttpResponse, JsonResponse, UnreadablePostError
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
@@ -16,9 +17,13 @@ from django.views.decorators.http import require_POST
 from influxdb_client import Point
 
 from .influx import WRITE_TOTAL_TIMEOUT_SECONDS, write_influx_points
+from .models import StatusLevel
+from .services import record_heartbeat
 
 MAX_BODY_BYTES = 4 * 1024 * 1024
 HEALTH_BUCKET = "graphyard_health"
+# Holds only when the last export was stored. `/v1/health` reports its age.
+HEARTBEAT_NAME = "health_export"
 # A first sync sends years of history; InfluxDB creates one shard per week of it
 # on first write, which can take longer than INFLUX_TIMEOUT_MS. Wait up to the
 # fixed write cap instead of answering 503 and having the phone resend.
@@ -257,4 +262,9 @@ def ingest(request: HttpRequest) -> HttpResponse:
             # Influx failure diagnostics can echo submitted line protocol.
             logger.warning("Health export storage failed")
             return JsonResponse({"error": "health storage unavailable"}, status=503)
+        try:
+            record_heartbeat(HEARTBEAT_NAME, status=StatusLevel.OK, success=True)
+        except DatabaseError:
+            # The export is stored. A resend would not help.
+            logger.warning("Health export heartbeat failed")
     return HttpResponse(status=204)

@@ -47,6 +47,12 @@ und [JSON-Format](https://help.healthyapps.dev/en/health-auto-export/export-form
   senden. Für diesen Endpunkt wartet Graphyard bis zu 30 Sekunden auf
   InfluxDB statt `INFLUX_TIMEOUT_MS`: Beim ersten Abgleich alter Daten legt
   InfluxDB je Woche eine neue Shard an, was länger als 10 Sekunden dauern kann. Der Empfänger akzeptiert bis zu 4 MiB pro JSON-Request.
+- `GET /v1/health` nennt unter `components.health_export` nur, wann zuletzt ein
+  Export mit Inhalt gespeichert wurde (`last_success`) und wie viele Sekunden das
+  her ist (`age_seconds`), beides `null` vor dem ersten. Abgelehnte und leere
+  Exporte zählen nicht. Der Gesamtstatus bleibt davon unberührt, weil Exporte
+  keinen festen Takt haben. Wer Ausfälle bemerken will, prüft `age_seconds` in
+  der eigenen Überwachung gegen eine passende Grenze. Ohne Token fehlt der Eintrag.
 - `health_metric` verwendet den Messzeitpunkt, den Metriknamen, die Einheit
   und eine aus dem Sample gebildete Kennung. Die bekannten Datumsfelder
   direkt am Sample werden dafür nach UTC normalisiert. Auch verschiedene Messwerte

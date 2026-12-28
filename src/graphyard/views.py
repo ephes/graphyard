@@ -24,6 +24,7 @@ from .auth import (
     record_ingest_token_metadata,
 )
 from .database import read_snapshot
+from .health_auto_export import HEARTBEAT_NAME as HEALTH_EXPORT_HEARTBEAT
 from .influx import InfluxConfigurationError, MetricPoint, check_health as influx_health
 from .influx import normalize_metric_point, parse_finite_float, write_points
 from .models import (
@@ -917,9 +918,12 @@ def health(request: HttpRequest) -> JsonResponse:
             heartbeats = {
                 heartbeat.name: heartbeat
                 for heartbeat in PipelineHeartbeat.objects.filter(
-                    name__in=pipeline_names
+                    name__in=(*pipeline_names, HEALTH_EXPORT_HEARTBEAT)
                 )
             }
+            health_export = _heartbeat_component(
+                heartbeats.get(HEALTH_EXPORT_HEARTBEAT), now
+            )
             pipelines = {
                 name: _heartbeat_component(heartbeats.get(name), now)
                 for name in pipeline_names
@@ -953,6 +957,7 @@ def health(request: HttpRequest) -> JsonResponse:
             }
             for name in pipeline_names
         }
+        health_export = _heartbeat_component(None, now)
         conditions = dict.fromkeys(("total", "ok", "warning", "critical"))
 
     influx_component: dict[str, object]
@@ -989,6 +994,11 @@ def health(request: HttpRequest) -> JsonResponse:
         components = _public_health_components(
             database_component, influx_component, pipelines
         )
+    if settings.GRAPHYARD_HEALTH_EXPORT_TOKEN:
+        # Exports have no fixed rhythm, so the age never changes the overall status.
+        components["health_export"] = {
+            key: health_export[key] for key in ("last_success", "age_seconds")
+        }
 
     return JsonResponse(
         {
