@@ -52,7 +52,10 @@ from .token_scope import canonical_host_identifier
 
 logger = logging.getLogger(__name__)
 _subject_mapping_warning_keys: set[str] = set()
-_heartbeat_write_cache: dict[str, tuple[tuple[str, str, bool], float]] = {}
+# name -> (state, time of its last write, newest observation of that state)
+_heartbeat_write_cache: dict[
+    str, tuple[tuple[str, str, bool], float, datetime | None]
+] = {}
 _heartbeat_write_lock = threading.Lock()
 _heartbeat_inflight: dict[str, tuple[int, object]] = {}
 
@@ -2538,7 +2541,13 @@ def record_heartbeat(
     details: dict | None = None,
     success: bool = False,
     min_update_interval_seconds: int = 0,
+    observed_at: datetime | None = None,
 ) -> PipelineHeartbeat:
+    """Publish the state of one pipeline.
+
+    ``observed_at`` is for callers that publish some time after the event itself:
+    an observation older than the published one then no longer replaces it.
+    """
     state = (status, last_error, success)
     alias = router.db_for_write(PipelineHeartbeat)
     outer_transaction = connections[alias].in_atomic_block
@@ -2548,12 +2557,29 @@ def record_heartbeat(
         pending, _ = _heartbeat_inflight.get(name, (0, None))
         if (
             not outer_transaction
+            and previous is not None
+            and _superseded(observed_at, previous[2])
+            and (previous[0][2] or not success)
+        ):
+            # Compared here too: a repeat that was throttled below is newer than
+            # the stored row. Only a success after a newer failure has something
+            # left to publish, its ``last_success``.
+            return PipelineHeartbeat(
+                name=name, status=status, last_error=last_error, details=details or {}
+            )
+        if (
+            not outer_transaction
             and not pending
             and min_update_interval_seconds > 0
             and previous is not None
             and previous[0] == state
             and time.monotonic() - previous[1] < min_update_interval_seconds
         ):
+            _heartbeat_write_cache[name] = (
+                state,
+                previous[1],
+                observed_at or timezone.now(),
+            )
             return PipelineHeartbeat(
                 name=name, status=status, last_error=last_error, details=details or {}
             )
@@ -2563,9 +2589,15 @@ def record_heartbeat(
     published = False
     try:
         heartbeat = _write_heartbeat(
-            name, status=status, last_error=last_error, details=details, success=success
+            name,
+            status=status,
+            last_error=last_error,
+            details=details,
+            success=success,
+            observed_at=observed_at,
         )
-        published = True
+        # A superseded observation leaves the newer state in place.
+        published = (heartbeat.status, heartbeat.last_error) == (status, last_error)
         if outer_transaction:
             # A delayed outer commit must not install stale cached state.
             transaction.on_commit(
@@ -2580,9 +2612,23 @@ def record_heartbeat(
                 # Cache only an autocommit publication that never overlapped.
                 # Completion order cannot establish database commit order.
                 if published and not outer_transaction and latest is marker:
-                    _heartbeat_write_cache[name] = (state, time.monotonic())
+                    _heartbeat_write_cache[name] = (
+                        state,
+                        time.monotonic(),
+                        heartbeat.updated_at,
+                    )
             else:
                 _heartbeat_inflight[name] = (pending - 1, latest)
+
+
+def _superseded(observed_at: datetime | None, published_at: datetime | None) -> bool:
+    # A published time in the future comes from a clock that was set back since;
+    # it must not block every update until the clock has caught up.
+    return (
+        observed_at is not None
+        and published_at is not None
+        and observed_at < published_at <= timezone.now()
+    )
 
 
 def _is_heartbeat_sqlite_busy(error: OperationalError) -> bool:
@@ -2599,6 +2645,7 @@ def _write_heartbeat(
     last_error: str,
     details: dict | None,
     success: bool,
+    observed_at: datetime | None = None,
 ) -> PipelineHeartbeat:
     write_connection = connections[router.db_for_write(PipelineHeartbeat)]
     retry_on_busy = (
@@ -2606,16 +2653,18 @@ def _write_heartbeat(
         and not write_connection.in_atomic_block
         and (write_connection.connection is None or write_connection.get_autocommit())
     )
-    defaults = {
+    defaults: dict = {
         "status": status,
         "last_error": last_error,
         "details": details or {},
     }
     if success:
-        defaults["last_success"] = timezone.now()
+        defaults["last_success"] = observed_at or timezone.now()
 
     for attempt in range(1, 4):
         try:
+            if observed_at is not None:
+                return _write_observed_heartbeat(name, defaults, observed_at)
             heartbeat, _ = PipelineHeartbeat.objects.update_or_create(
                 name=name, defaults=defaults
             )
@@ -2628,6 +2677,33 @@ def _write_heartbeat(
             time.sleep(0.05 * attempt)
 
     raise RuntimeError("unreachable")
+
+
+def _write_observed_heartbeat(
+    name: str, defaults: dict, observed_at: datetime
+) -> PipelineHeartbeat:
+    """Publish an observation unless a newer one is stored (like the Rust agent)."""
+    with transaction.atomic(using=router.db_for_write(PipelineHeartbeat)):
+        heartbeat, created = (
+            PipelineHeartbeat.objects.select_for_update().get_or_create(
+                name=name, defaults=defaults
+            )
+        )
+        if not created and _superseded(observed_at, heartbeat.updated_at):
+            # A late success still proves that this earlier write worked.
+            changes: dict = {}
+            if "last_success" in defaults and (
+                heartbeat.last_success is None or heartbeat.last_success < observed_at
+            ):
+                changes = {"last_success": observed_at}
+        else:
+            # ``save()`` would replace ``updated_at`` with the time of this call.
+            changes = {**defaults, "updated_at": observed_at}
+        if changes:
+            PipelineHeartbeat.objects.filter(pk=heartbeat.pk).update(**changes)
+            for field, value in changes.items():
+                setattr(heartbeat, field, value)
+        return heartbeat
 
 
 TOKEN_HOST_USAGE_UPDATE_INTERVAL = timedelta(hours=1)

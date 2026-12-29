@@ -79,6 +79,7 @@ def _record_heartbeat_safe(
     details: dict | None = None,
     success: bool = False,
     min_update_interval_seconds: int = 0,
+    observed_at: datetime | None = None,
 ) -> None:
     try:
         record_heartbeat(
@@ -88,6 +89,7 @@ def _record_heartbeat_safe(
             details=details,
             success=success,
             min_update_interval_seconds=min_update_interval_seconds,
+            observed_at=observed_at,
         )
     except OperationalError as err:
         if "database is locked" not in str(err).lower():
@@ -676,6 +678,7 @@ def metrics_ingest(request: HttpRequest) -> JsonResponse:
         )
         return _json_error(str(err), status=400)
 
+    write_finished_at: datetime | None = None
     try:
         with transaction.atomic():
             # A no-op UPDATE reserves this token until the external write returns.
@@ -695,7 +698,12 @@ def metrics_ingest(request: HttpRequest) -> JsonResponse:
             if rejected is not None:
                 return rejected
             record_ingest_token_metadata(token, raw_token)
-            written = write_points(points)
+            try:
+                written = write_points(points)
+            finally:
+                # Taken under the reservation: the heartbeat is recorded later
+                # and must not replace the result of a write that ended after.
+                write_finished_at = timezone.now()
     except DatabaseError as err:
         # Do not attempt another DB write while admission/commit is unavailable.
         # The sink may have accepted bytes if commit failed after its return.
@@ -710,6 +718,7 @@ def metrics_ingest(request: HttpRequest) -> JsonResponse:
             status=StatusLevel.CRITICAL,
             last_error=str(err),
             details={},
+            observed_at=write_finished_at,
         )
         return _json_error("InfluxDB is not configured", status=503)
     except Exception as err:  # noqa: BLE001
@@ -718,6 +727,7 @@ def metrics_ingest(request: HttpRequest) -> JsonResponse:
             status=StatusLevel.CRITICAL,
             last_error=str(err),
             details={},
+            observed_at=write_finished_at,
         )
         return _json_error("Failed to persist metrics", status=503)
 
@@ -767,6 +777,7 @@ def metrics_ingest(request: HttpRequest) -> JsonResponse:
             },
             success=True,
             min_update_interval_seconds=settings.GRAPHYARD_INGEST_HEARTBEAT_MIN_INTERVAL_SECONDS,
+            observed_at=write_finished_at,
         )
     except DatabaseError as err:
         logger.warning(

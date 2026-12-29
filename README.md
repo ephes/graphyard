@@ -1280,6 +1280,12 @@ state per name; transitions and retries after failed/rolled-back writes publish.
 The retained Python agent uses this writer too; Rust writes every heartbeat and
 needs no throttle correction.
 
+The `metric_ingest` status follows the order in which the InfluxDB writes ended, not
+the order in which their requests finish the bookkeeping. A request that is overtaken
+by a newer write or by a newer rejected request leaves status, error, details and
+`updated_at` alone; if its own write worked, it can still advance `last_success`.
+`last_success` and `updated_at` are the time the write ended.
+
 Standalone SQLite heartbeat writes retry BUSY up to twice, after 50 and
 100 milliseconds. A Python heartbeat inside a caller-owned Django
 transaction propagates contention on the first attempt so the caller can

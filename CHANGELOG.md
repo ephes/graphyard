@@ -19,6 +19,11 @@ Not part of the agent archive; the service is deployed from `main`. No migration
   `metric_ingest` heartbeat alone. Before, it could turn a failed write back to `ok`
   without a single value stored.
 
+- When two requests to `POST /v1/metrics` overlap, `GET /v1/health` shows the result of
+  the write that ended last. Before, a request whose write had worked earlier could
+  finish its bookkeeping later and turn a newer failed write back to `ok`; a late failure
+  report could likewise replace a newer success with `critical`.
+
 ## agent-rs-v0.4.7 — 2026-12-29
 
 Rust agent release 0.4.7 (`agent-rs/`), to be built and published locally by
