@@ -127,7 +127,7 @@
       {% elif not editing %}<p>Nimm eine Vorlage und passe sie an, oder schreib unten etwas Eigenes. Zu jeder Vorlage steht, warum sie helfen kann und wie sicher das ist.</p>
       <div class="templates">{% for key,idea in ideas.items %}<details><summary>{{ idea.title }}</summary>
         <p>{{ idea.what }}</p>{% include "why.html" %}
-        <a class="button" href="?idee={{ key }}#neu" aria-label="Vorlage {{ idea.title }} übernehmen">Vorlage übernehmen</a></details>{% endfor %}</div>
+        <a class="button" href="?idee={{ key }}#neu" aria-label="Vorlage übernehmen: {{ idea.title }}">Vorlage übernehmen</a></details>{% endfor %}</div>
       <h3>Etwas Eigenes</h3>{% endif %}
       <form class="fields" method="post" action="/versuche/#neu">{% csrf_token %}{% if editing %}<input type="hidden" name="id" value="{{ editing.pk }}">{% endif %}
         {% for field in form %}<label>{{ field.label }}{{ field }}{{ field.errors }}</label>{% endfor %}

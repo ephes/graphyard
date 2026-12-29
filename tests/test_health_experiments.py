@@ -814,3 +814,15 @@ def test_two_quick_taps_are_both_saved(tmp_path):
         timeout=60,
     )
     assert result.stdout.split() == ["302", "302", "2"], result.stderr
+
+
+@pytest.mark.parametrize("fields", [{}, {"weekly": 2}])
+def test_an_experiment_without_a_counted_day_is_not_called_too_rare(
+    client, alice, tables, samples, fields
+):
+    samples()
+    item = run(tables, alice, start=TODAY, end=TODAY, kept=False, **fields)
+    page = client.get(f"{PATH}{item.pk}/").content.decode()
+    assert "0 von 0" in page
+    assert "Noch kein Tag und keine volle Woche zählt" in page
+    assert "Zu selten umgesetzt" not in page

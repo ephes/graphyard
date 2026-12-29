@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.db import connection
@@ -204,3 +204,39 @@ def test_index_query_count_is_fixed(operator_client):
     # session + user, then hosts, services, condition counts, conditions and
     # heartbeats inside the read snapshot (plus its savepoint pair in tests).
     assert baseline == 9
+
+
+@pytest.mark.django_db
+def test_wide_tables_scroll_inside_their_card(operator_client):
+    host = HostRegistry.objects.create(host_id="long_" + "x" * 100)
+    ServiceRegistry.objects.create(service_id="long_" + "y" * 100, host=host)
+    _condition("long-" + "z" * 100, "ok", last_value=0.12345678901234567)
+
+    html = operator_client.get(reverse("graphyard:index")).content.decode()
+
+    assert html.count("<table>") == 4
+    for before in html.split("<table>")[:-1]:
+        assert (
+            before.rstrip()
+            .splitlines()[-1]
+            .lstrip()
+            .startswith('<div class="scroll" tabindex="0" role="group" aria-label=')
+        )
+    # Long names wrap. Without a gap, value and age read as one number.
+    for name in (host.host_id, "long_" + "y" * 100):
+        assert f'<td class="name">{name}</td>' in html
+    assert "padding: 0.5rem 0.75rem 0.5rem 0;" in html
+
+
+@pytest.mark.django_db
+def test_last_seen_names_its_time_zone(operator_client):
+    seen = datetime(2026, 7, 1, 6, 42, tzinfo=UTC)
+    host = HostRegistry.objects.create(host_id="demo", last_seen_at=seen)
+    ServiceRegistry.objects.create(service_id="demo", host=host)
+    never = HostRegistry.objects.create(host_id="never")
+    ServiceRegistry.objects.create(service_id="never", host=never)
+
+    html = operator_client.get(reverse("graphyard:index")).content.decode()
+
+    assert "<td>July 1, 2026, 6:42 a.m. UTC</td>" in html
+    assert "<td>-</td>" in html

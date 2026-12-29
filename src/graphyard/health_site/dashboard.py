@@ -572,7 +572,14 @@ def context(
             params, date(1970, 1, 1), today, "5y" if page == "workouts" else "90"
         )
     except ValueError:
-        return {"invalid": True, "page": page}
+        return {
+            "invalid": True,
+            "page": page,
+            "today": today,
+            "start": params.get("from", ""),
+            "end": params.get("to", ""),
+            "sport": params.get("sport", ""),
+        }
     measurements: list[dict[str, str]] = []
     everyday: list[dict[str, str]] = []
     workouts: list[Workout] = []

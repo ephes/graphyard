@@ -30,7 +30,12 @@
 <main class="wrap">
 {% if invalid %}
   <h1>Ungültiger Zeitraum</h1>
-  <p>Wähle einen Zeitraum zwischen 1970 und heute.</p><a href="?range=90">Letzte 90 Tage anzeigen</a>
+  <p>Wähle einen Zeitraum zwischen 1970 und heute. „Von“ darf nicht nach „Bis“ liegen.</p>
+  <form class="dates" method="get">
+    {% if sport %}<input type="hidden" name="sport" value="{{ sport }}">{% endif %}
+    {% include "dates.html" %}
+  </form>
+  <p><a href="?range=90">Letzte 90 Tage anzeigen</a></p>
 {% else %}
   {% if window %}
   <div class="heading row">
@@ -46,9 +51,7 @@
         <summary>Zeitraum wählen</summary>
         <form class="dates" method="get">
           {% if training.sport %}<input type="hidden" name="sport" value="{{ training.sport }}">{% endif %}
-          <label>Von<input type="date" name="from" min="1970-01-01" max="{{ today|date:'Y-m-d' }}" required value="{{ window.start|date:'Y-m-d' }}"></label>
-          <label>Bis<input type="date" name="to" min="1970-01-01" max="{{ today|date:'Y-m-d' }}" required value="{{ window.end|date:'Y-m-d' }}"></label>
-          <button>Anzeigen</button>
+          {% with start=window.start|date:"Y-m-d" end=window.end|date:"Y-m-d" %}{% include "dates.html" %}{% endwith %}
         </form>
       </details>
     </div>

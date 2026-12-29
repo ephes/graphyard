@@ -28,6 +28,7 @@
     }
     .topbar {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
       gap: 1rem;
@@ -39,6 +40,9 @@
       gap: 0.65rem;
       font-size: 0.95rem;
     }
+    .user-name {
+      overflow-wrap: anywhere;
+    }
     .logout-btn {
       border: 1px solid #94a3b8;
       border-radius: 8px;
@@ -47,16 +51,18 @@
       padding: 0.35rem 0.7rem;
       cursor: pointer;
       font: inherit;
+      white-space: nowrap;
     }
     .logout-btn:hover {
       background: #eef2ff;
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
       gap: 1rem;
     }
     .card {
+      min-width: 0;
       border: 1px solid #cbd5e1;
       border-radius: 12px;
       padding: 1rem;
@@ -70,7 +76,7 @@
     th, td {
       text-align: left;
       border-bottom: 1px solid #e2e8f0;
-      padding: 0.5rem 0;
+      padding: 0.5rem 0.75rem 0.5rem 0;
       vertical-align: top;
     }
     .wide {
@@ -105,8 +111,17 @@
       color: #64748b;
       font-size: 0.9rem;
     }
-    td.message {
+    .scroll {
+      overflow-x: auto;
+    }
+    td.name, td.message {
       overflow-wrap: anywhere;
+    }
+    td.name {
+      min-width: 8rem;
+    }
+    td.message {
+      min-width: 12rem;
     }
     a {
       color: #0369a1;
@@ -123,7 +138,7 @@
     <h1>Graphyard</h1>
       <a href="{% url 'graphyard:inventory_index' %}">Software inventory</a>
     <div class="user-nav">
-      <span>{{ request.user.username }}</span>
+      <span class="user-name">{{ request.user.username }}</span>
       <form action="{% url 'graphyard:logout' %}" method="post">
         {% csrf_token %}
         <button class="logout-btn" type="submit">Log out</button>
@@ -134,6 +149,7 @@
   <div class="grid">
     <section class="card wide" id="pipelines">
       <h2>Pipelines</h2>
+      <div class="scroll" tabindex="0" role="group" aria-label="Pipelines table">
       <table>
         <thead>
           <tr>
@@ -154,6 +170,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </section>
 
     <section class="card wide" id="conditions">
@@ -168,6 +185,7 @@
         {% if conditions_truncated %}Showing {{ conditions|length }} of {{ condition_counts.total }} enabled conditions{% else %}{{ condition_counts.total }} enabled condition{{ condition_counts.total|pluralize }}{% endif %},
         {{ condition_counts.critical }} critical, {{ condition_counts.warning }} warning; most severe first.
       </p>
+      <div class="scroll" tabindex="0" role="group" aria-label="Conditions table">
       <table>
         <thead>
           <tr>
@@ -182,7 +200,7 @@
           {% for row in conditions %}
           <tr>
             <td><span class="status status-{{ row.condition.status }}">{{ row.condition.status }}</span></td>
-            <td><a href="{% url 'graphyard:condition_detail' row.condition.id %}">{{ row.condition.name }}</a></td>
+            <td class="name"><a href="{% url 'graphyard:condition_detail' row.condition.id %}">{{ row.condition.name }}</a></td>
             <td>{% if row.condition.last_value is None %}-{% else %}{{ row.condition.last_value|unlocalize }}{% endif %}</td>
             <td>{% if row.age %}<span title="{{ row.condition.last_evaluated|date:'c' }}">{{ row.age }}</span>{% else %}never{% endif %}</td>
             <td class="message">{{ row.condition.message }}</td>
@@ -192,10 +210,12 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </section>
 
     <section class="card">
       <h2>Hosts</h2>
+      <div class="scroll" tabindex="0" role="group" aria-label="Hosts table">
       <table>
         <thead>
           <tr>
@@ -207,7 +227,7 @@
         <tbody>
           {% for host in hosts %}
           <tr>
-            <td>{{ host.display_name|default:host.host_id }}</td>
+            <td class="name">{{ host.display_name|default:host.host_id }}</td>
             <td>
               {% if host.grafana_url %}
                 <a href="{{ host.grafana_url }}">Dashboard</a>
@@ -217,17 +237,19 @@
                 -
               {% endif %}
             </td>
-            <td>{{ host.last_seen_at|default:"-" }}</td>
+            <td>{{ host.last_seen_at|date:"N j, Y, P T"|default:"-" }}</td>
           </tr>
           {% empty %}
           <tr><td colspan="3">No hosts registered yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </section>
 
     <section class="card">
       <h2>Services</h2>
+      <div class="scroll" tabindex="0" role="group" aria-label="Services table">
       <table>
         <thead>
           <tr>
@@ -239,8 +261,8 @@
         <tbody>
           {% for service in services %}
           <tr>
-            <td>{{ service.display_name|default:service.service_id }}</td>
-            <td>{{ service.host|default:"-" }}</td>
+            <td class="name">{{ service.display_name|default:service.service_id }}</td>
+            <td class="name">{{ service.host|default:"-" }}</td>
             <td>
               {% if service.grafana_url %}
                 <a href="{{ service.grafana_url }}">Dashboard</a>
@@ -256,6 +278,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </section>
   </div>
 </main>

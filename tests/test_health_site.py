@@ -1332,3 +1332,46 @@ def test_copies_are_at_most_half_a_decimal_apart(copy, count):
         for value in ("20", copy)
     ]
     assert len(dashboard.readings(rows)["height"]) == count
+
+
+def test_invalid_range_explains_itself_and_keeps_the_entries(signed_in, site):
+    query = {"from": "2026-03-20", "to": "2026-03-10", "sport": "abc"}
+    result = signed_in.get("/training/", query)
+    page = result.content.decode()
+    assert result.status_code == 400
+    assert "„Von“ darf nicht nach „Bis“ liegen" in page
+    assert 'name="from"' in page and 'value="2026-03-20"' in page
+    assert 'name="to"' in page and 'value="2026-03-10"' in page
+    assert '<input type="hidden" name="sport" value="abc">' in page
+    site.assert_not_called()
+
+
+def test_an_outage_keeps_the_navigation(signed_in, site):
+    site.side_effect = httpx.ConnectError("private-marker")
+    result = signed_in.get("/")
+    page = result.content.decode()
+    assert result.status_code == 503 and "private-marker" not in page
+    assert "Daten derzeit nicht verfügbar" in page
+    assert 'name="viewport"' in page
+    assert 'href="/versuche/"' in page and 'action="/logout/"' in page
+
+
+@pytest.mark.django_db
+def test_an_account_without_data_can_still_log_out(client, django_user_model):
+    client.force_login(django_user_model.objects.create_user(username="nobody"))
+    result = client.get("/")
+    assert result.status_code == 403
+    assert b"Kein Zugriff" in result.content and b'action="/logout/"' in result.content
+
+
+@pytest.mark.parametrize(("path", "link"), [("/ziele/", "/ziele/"), ("/logout/", "/")])
+def test_a_form_from_an_old_tab_explains_what_to_do(
+    goal_table, browser, django_user_model, path, link, site
+):
+    browser.force_login(django_user_model.objects.create_user(username="alice"))
+    result = browser.post(path, {"csrfmiddlewaretoken": "x" * 64, "target": "secret"})
+    page = result.content.decode()
+    assert result.status_code == 403 and "no-store" in result["Cache-Control"]
+    assert "nichts geändert" in page and f'<a href="{link}">Seite neu laden</a>' in page
+    assert "DEBUG" not in page and "secret" not in page
+    site.assert_not_called()

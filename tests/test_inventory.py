@@ -10,7 +10,7 @@ import pytest
 from django.core.management import call_command
 from django.db import OperationalError
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import dateformat, timezone
 
 from graphyard.inventory import CATEGORIES, MAX_BYTES
 from graphyard.models import (
@@ -419,6 +419,27 @@ def test_reader_pages_and_download_are_private_and_escape_payload(
         assert client.get(route).status_code == 200
     assert b"<script>" not in client.get(routes[1]).content
     assert client.get(routes[2]).json() == data
+
+
+def test_reader_pages_name_the_time_zone_and_fit_a_phone(
+    client, enrolled, django_user_model
+):
+    now = timezone.now()
+    stamp = dateformat.format(now, "N j, Y, P T")
+    data = report(observed_at=now.isoformat(), gaps=["gap:" + "z" * 200])
+    assert send(client, enrolled, data).status_code == 200
+    client.force_login(django_user_model.objects.create_user("zone-reader"))
+    base = "/inventory/"
+    listing = client.get(base).content.decode()
+    assert '<div class="table-scroll" tabindex="0" role="group"' in listing
+    host = report()["host"]
+    detail = client.get(f"{base}{host}/").content.decode()
+    applications = client.get(f"{base}{host}/applications/").content.decode()
+    assert f"Latest attempt: {stamp}." in detail
+    assert f"Last successful observation: {stamp}." in detail
+    assert f"Evidence observed: {stamp}." in applications
+    for html in (detail, applications):
+        assert "margin:auto;overflow-wrap:anywhere}" in html
 
 
 def test_enrollment_rotation_is_explicit(client, enrolled):

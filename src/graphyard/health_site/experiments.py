@@ -589,6 +589,10 @@ TEXTS = {
         "Zu selten umgesetzt: Unter 70 Prozent sagt das Gewicht nichts über den Versuch.",
         "Vielleicht war die Regel zu schwer. Eine kleinere Regel ist ein guter nächster Versuch.",
     ),
+    "nichts gezählt": (
+        "Noch kein Tag und keine volle Woche zählt. Der Versuch endete zu früh, oder es war immer Pause.",
+        "Entscheide danach, ob es dir leichtfällt.",
+    ),
     "zu wenige Schrittdaten": (
         "Zu wenige Schrittdaten: An mehr als 30 Prozent der Tage fehlen sie.",
         "Prüfe in HealthPush, ob die Schritte ankommen. Einzelne Tage aus der letzten Woche kannst du von Hand abhaken.",
@@ -631,6 +635,8 @@ def result(
     )
     if done.counted < trend.MIN_DONE * (done.counted + done.missing):
         verdict = trend.Verdict("nicht erkennbar", "zu wenige Schrittdaten")
+    elif not done.counted:
+        verdict = trend.Verdict("nicht erkennbar", "nichts gezählt")
     text, hint = TEXTS[verdict.reason or verdict.word]
     unsteady = verdict.reason == "unruhiger Start"
     if unsteady:
@@ -834,7 +840,12 @@ def details(request: HttpRequest, account: dict[str, str], pk: int) -> HttpRespo
     owned = Experiment.objects.filter(owner=request.user)
     experiment = owned.filter(pk=pk, end__isnull=False).first()
     if experiment is None:
-        return HttpResponse("Diesen Versuch gibt es nicht.", status=404)
+        gone = {
+            "page": "experiments",
+            "heading": "Diesen Versuch gibt es nicht",
+            "text": "Vielleicht hast du ihn gelöscht. Deine Versuche stehen oben unter „Versuche“.",
+        }
+        return render(request, "message.html", gone, status=404)
     today = current_day()
     breaks = spans(request.user, today)
     first = experiment.start - trend.WINDOW * DAY

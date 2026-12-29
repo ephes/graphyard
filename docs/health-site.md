@@ -37,6 +37,14 @@ Ein gültiger Formularversand führt dann zu HTTP 200 mit einem Formularfehler.
 Ein neuer Tab mit einem anderen Cookie kann ein altes Formular ungültig machen.
 Den neuen Versuch nur von der Anmeldeseite aus starten.
 
+## Meldungen
+
+Fehlerseiten behalten Navigation und „Abmelden“. Antwortet InfluxDB nicht, zeigt die
+Seite „Daten derzeit nicht verfügbar“ (HTTP 503), nur `/versuche/` läuft
+ohne Gewicht weiter. Ein Formular aus einem alten Tab, etwa nach einer neuen
+Anmeldung in einem anderen, speichert nichts und führt mit „Seite neu laden“ zurück (HTTP 403).
+Liegt „Von“ nach „Bis“, bleiben beide Eingaben zum Korrigieren stehen (HTTP 400).
+
 ## Zeitraum und Bedienung
 
 Die Übersicht öffnet die letzten 90 Tage. Die Kacheln zeigen Gewicht,
@@ -335,7 +343,7 @@ Alle Rechnungen verwenden Tagesmittel nach Berliner Kalendertagen und stehen in
 | Vergleich | 56 Tage vor dem Start, frühestens 7 Tage nach dem Start des vorigen Versuchs |
 | Urteil | Unterschied der Steigungen. Bereich ganz unter 0: „wirkt“. Untere Grenze über −0,9 kg: „wirkt nicht“. Sonst „nicht erkennbar“. |
 | Unruhiger Start | Kein Urteil, wenn das Gewicht im Vergleichszeitraum um mindestens 0,5 kg pro Monat gestiegen oder gesunken ist oder das Mittel der letzten 7 Tage um mindestens 0,8 kg vom Mittel der Tage davor abweicht. Beides auf 0,1 kg gerundet. Die Steigung gilt mit und ohne Pausentage, die größere zählt. |
-| Umsetzung | Häkchen ÷ zählende Tage. Offene Tage zählen als nicht geschafft, heute erst nach dem Tippen. Unter 70 % gibt es kein Urteil. Beim Wochenziel zählen volle Blöcke ohne Pausentage. |
+| Umsetzung | Häkchen ÷ zählende Tage. Offene Tage zählen als nicht geschafft, heute erst nach dem Tippen. Unter 70 % gibt es kein Urteil. Beim Wochenziel zählen volle Blöcke ohne Pausentage. Zählt noch kein Tag und kein Block, sagt die Auswertung das statt „zu selten umgesetzt“. |
 
 Vier Wochen reichen fürs Gewicht fast nie, acht für ein grobes Urteil. Der
 Vergleich zeigt nur, was sich gleichzeitig geändert hat, nicht die Ursache.

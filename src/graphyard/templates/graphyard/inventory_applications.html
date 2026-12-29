@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ host.host }} applications · Software inventory</title>
-<style>body{font:16px system-ui;margin:2rem;color:#1e293b;background:#f8fafc}main{max-width:1200px;margin:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:.7rem;border-bottom:1px solid #cbd5e1;overflow-wrap:anywhere}a{color:#075985}.table-scroll{overflow-x:auto}.notice{padding:1rem;background:#fff4d6}details{margin:1rem 0}dt{font-weight:600}dd{margin:0 0 .6rem;overflow-wrap:anywhere}code{overflow-wrap:anywhere}input,button{font:inherit;padding:.4rem}nav{margin:1rem 0}</style></head>
+<style>body{font:16px system-ui;margin:2rem;color:#1e293b;background:#f8fafc}main{max-width:1200px;margin:auto;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:.7rem;border-bottom:1px solid #cbd5e1;overflow-wrap:anywhere}a{color:#075985}.table-scroll{overflow-x:auto}.notice{padding:1rem;background:#fff4d6}details{margin:1rem 0}dt{font-weight:600}dd{margin:0 0 .6rem;overflow-wrap:anywhere}code{overflow-wrap:anywhere}input,button{font:inherit;padding:.4rem}nav{margin:1rem 0}</style></head>
 <body><main><nav><a href="{% url 'graphyard:inventory_versions' %}">Version comparison</a></nav><a href="{% url 'graphyard:inventory_index' %}">Software inventory</a> · <a href="{% url 'graphyard:inventory_detail' host.host %}">{{ host.host }} report</a>
 <h1>Applications on {{ host.host }}</h1>
 <p>Installed and running versions are separate observations. Unknown means the report does not establish the answer. This is not a complete SBOM.</p>
@@ -8,8 +8,8 @@
 {% elif basis == 'historical' %}<p class="notice"><strong>Historical evidence.</strong> The latest attempt has no usable application details. Showing the last successful application report; it does not establish the current installation.</p>
 {% elif basis == 'missing' %}<p class="notice">No usable application evidence has been received.</p>{% endif %}
 {% if observation_stale %}<p class="notice">This application observation is missing, dated in the future, or older than the host's configured freshness threshold.</p>{% endif %}
-{% if snapshot %}<p>Evidence observed: {{ snapshot.observed_at }}. <a href="{% url 'graphyard:inventory_download' host.host snapshot.snapshot_id %}">Download this evidence report</a>.</p>{% endif %}
-{% if latest_attempt %}<p>Latest application attempt: {{ latest_attempt.observed_at }}. Status: {{ attempt_status }}. {{ attempt_error }} <a href="{% url 'graphyard:inventory_download' host.host latest_attempt.snapshot_id %}">Download latest attempt</a>.</p>{% endif %}
+{% if snapshot %}<p>Evidence observed: {{ snapshot.observed_at|date:"N j, Y, P T" }}. <a href="{% url 'graphyard:inventory_download' host.host snapshot.snapshot_id %}">Download this evidence report</a>.</p>{% endif %}
+{% if latest_attempt %}<p>Latest application attempt: {{ latest_attempt.observed_at|date:"N j, Y, P T" }}. Status: {{ attempt_status }}. {{ attempt_error }} <a href="{% url 'graphyard:inventory_download' host.host latest_attempt.snapshot_id %}">Download latest attempt</a>.</p>{% endif %}
 <form method="get"><label for="q">Find an application</label> <input id="q" name="q" maxlength="100" value="{{ query }}"><button type="submit">Search</button> <a href="{% url 'graphyard:inventory_applications' host.host %}">Clear</a></form>
 <p>{{ page.paginator.count }} matching of {{ total }} observed application entries. Showing up to 20 per page.</p>
 {% for app in rows %}
@@ -33,7 +33,7 @@
 {% if app.health %}
 <details open><summary>Recorded software health</summary>
 {% if app.health.available %}
-<p>Monitoring observation: {{ app.health.observed_at }}. These are results saved in this inventory report, not a live monitoring query.</p>
+<p>Monitoring observation: {{ app.health.observed_at|date:"N j, Y, P T" }}. These are results saved in this inventory report, not a live monitoring query.</p>
 {% if app.health.historical %}<p class="notice">Historical monitoring observation (older than 30 minutes, or clock mismatch). Current software health is not established by this report.</p>{% endif %}
 <p>Pending APT security updates at observation: <strong>{% if app.health.security_count != None %}{{ app.health.security_count }}{% else %}Unknown{% endif %}</strong>. Indexes fresh at observation: {{ app.health.indexes_fresh|yesno:"yes,no" }}. This covers cached distribution security repositories only; it does not establish currency of all applications or containers.</p>
 <div class="table-scroll"><table><thead><tr><th>Check</th><th>Recorded finding</th><th>Installed</th><th>Running</th><th>Observed upstream</th></tr></thead><tbody>

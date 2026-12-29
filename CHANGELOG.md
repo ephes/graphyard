@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The start page, the login and the inventory pages fit a phone. Wide tables
+  scroll inside their own box and long names wrap; before, one long name made
+  the whole page scroll sideways, on a desktop screen too. In the conditions
+  table the last value and its age no longer run together. Times on these pages
+  that did not name a time zone now say UTC.
+
+- The [health dashboard](docs/health-site.md#meldungen) explains failures
+  within the normal page instead of a bare line of text: when InfluxDB does not
+  answer, when an account has no data and when a form comes from an outdated
+  tab. A range whose start lies after its end says so and keeps both dates. An
+  experiment without a single counted day no longer reads "zu selten
+  umgesetzt". No migration.
+
 - The tests run in about half the time and no longer depend on how busy the
   machine is. Most of the time was waiting: small test servers took up to half a
   second to stop, the fixture check rendered everything four times, and on macOS

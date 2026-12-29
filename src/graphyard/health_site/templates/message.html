@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="heading"><h1>{{ heading }}</h1></div>
+<section><p role="alert">{{ text }}</p>{% if link %}<a href="{{ link }}">Seite neu laden</a>{% endif %}</section>
+{% endblock %}
