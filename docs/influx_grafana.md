@@ -424,15 +424,13 @@ Include both in backups:
 
 Production note:
 
-- in the `ws-ops-misc` workspace, the operator path is the Echoport service-owned runner
-  for `graphyard-backup`
+- the operator path is the Echoport service-owned runner for `graphyard-backup`
 - current production scope intentionally excludes Grafana DB state
 - if Grafana datasource/admin reconciliation is needed after restore, rerun the
   auth part of the ops-deploy service `services/graphyard` from `ops-control`
   (`just deploy-one graphyard_auth_bootstrap`)
 
-When Graphyard is operated from the `ws-ops-misc` workspace, the intended
-production path is Echoport-triggered backup/restore, not ad hoc `just`
+The intended production path is Echoport-triggered backup/restore, not ad hoc `just`
 commands or standalone backup scripts. Any Graphyard-specific backup automation should
 feed the Echoport/FastDeploy runner flow.
 

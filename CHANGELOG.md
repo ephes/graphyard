@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `just deploy` looks for ops-control in `~/projects/ops-control` by default. The
+  old default pointed to a workspace that no longer exists, so the command failed
+  unless `OPS_CONTROL` was set. The README also says that a deploy takes the
+  default branch from GitHub and how to deploy the local checkout instead.
+
 - Update dependencies.
 
 - The start page, the login and the inventory pages fit a phone. Wide tables

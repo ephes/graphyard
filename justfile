@@ -1,7 +1,7 @@
 # Justfile for graphyard development
 
 # Path to your local ops-control clone
-OPS_CONTROL := env_var_or_default("OPS_CONTROL", "/Users/jochen/workspaces/ws-ops-misc/ops-control")
+OPS_CONTROL := env_var_or_default("OPS_CONTROL", home_directory() / "projects" / "ops-control")
 HOST := env_var_or_default("HOST", "macmini")
 
 default:
@@ -53,7 +53,7 @@ deploy:
     else
         projects_root="$default_projects_root"
     fi
-    cd {{OPS_CONTROL}}
+    cd {{quote(OPS_CONTROL)}}
     PROJECTS_ROOT="$projects_root" just deploy graphyard {{HOST}}
 
 # Opt-in direct HTTPS sender contract; no Vector or production database involved.
