@@ -203,6 +203,84 @@ async fn due_sweep_pages_in_name_order_with_one_horizon() {
     store.close().unwrap();
 }
 
+/// A collection moves the wall clock on by the seconds its spec costs.
+struct Slow {
+    clock: AdjustableClock,
+    cost: fn(&str) -> i64,
+}
+
+impl SpecExecutors for Slow {
+    async fn execute(
+        &self,
+        _: SpecType,
+        name: &str,
+        _: &Value,
+        _: &mut RunState,
+    ) -> ExecutorResult {
+        self.clock
+            .seconds
+            .fetch_add((self.cost)(name), Ordering::SeqCst);
+        Ok(SpecOutcome::new(StatusLevel::Ok, 1, 0, ""))
+    }
+}
+
+#[tokio::test]
+async fn specs_started_late_in_a_sweep_stay_due_every_interval() {
+    let db = TestDb::new();
+    for name in ["a first", "b second", "c third"] {
+        insert_spec(&db, name, "http_json_metric", &json!({}));
+    }
+    db.execute("UPDATE metric_collection_spec SET interval_seconds = 60");
+    let store = Store::open(db.path(), &settings(&[])).unwrap();
+    let clock = AdjustableClock::new(0);
+    let collector = Slow {
+        clock: clock.clone(),
+        cost: |_| 2,
+    };
+    for start in [1000, 1060, 1120, 1180] {
+        clock.seconds.store(start, Ordering::SeqCst);
+        let run = run_metric_specs(&store, &collector, &clock, true)
+            .await
+            .unwrap();
+        assert_eq!(run.total, 3, "sweep at {start}");
+    }
+    store.close().unwrap();
+}
+
+#[tokio::test]
+async fn the_schedule_moves_past_the_claim_when_a_sweep_outlasts_the_interval() {
+    let db = TestDb::new();
+    for name in ["a slow", "b short"] {
+        insert_spec(&db, name, "http_json_metric", &json!({}));
+    }
+    db.execute(
+        "UPDATE metric_collection_spec SET interval_seconds = 300;
+         UPDATE metric_collection_spec SET interval_seconds = 60 WHERE name = 'b short';",
+    );
+    let store = Store::open(db.path(), &settings(&[])).unwrap();
+    let clock = AdjustableClock::new(1000);
+    let collector = Slow {
+        clock: clock.clone(),
+        cost: |name| if name == "a slow" { 100 } else { 0 },
+    };
+    run_metric_specs(&store, &collector, &clock, true)
+        .await
+        .unwrap();
+    store.close().unwrap();
+    let next = |name: &str| {
+        db.raw()
+            .query_row(
+                "SELECT next_run_time FROM metric_collection_spec WHERE name = ?",
+                [name],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(next("a slow"), 1300);
+    // Claimed at 1100, after its regular 1060.
+    assert_eq!(next("b short"), 1101);
+}
+
 #[tokio::test]
 async fn live_collector_outlasts_short_interval_without_a_second_execution() {
     let db = TestDb::new();

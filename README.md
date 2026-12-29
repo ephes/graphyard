@@ -611,7 +611,8 @@ and captured definition, so an old owner cannot extend a replacement. Losing
 renewal ownership cancels the outstanding collector; a store failure fails the
 run. A crash or dropped run stops renewal, making the row eligible at its last
 persisted lease expiry. Successful and failed attempts schedule the next regular
-interval from their original claim start. No database lock spans network I/O.
+interval from the start of the sweep that ran them, so a spec that starts late in a
+sweep is still due in the sweep one interval later. No database lock spans network I/O.
 A Rust scheduled run checks the deadline after obtaining an exclusive SQLite
 lock for renewal and for completion, so no reader can delay the commit past it. At the deadline, renewal cancels the
 outstanding collector and completion leaves the previous result intact. In both

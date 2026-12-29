@@ -602,7 +602,10 @@ slot due.
 A lost renewal cancels collection; a renewal storage error aborts the
 run. Neither publishes a healthy outcome. No database lock spans collection.
 A crash or dropped run stops renewal and becomes eligible at its last persisted
-expiry; normal success/failure schedules the regular interval from claim start.
+expiry; normal success/failure schedules the regular interval from the run's
+`now_ts` (`max(now_ts + interval, claim start + 1)`), the same clock reading the
+due selection compares. Until 0.4.6 it counted from the claim start, so a spec
+that started in a later second than its run was not yet due one interval later.
 A process suspension or database contention delaying renewal to expiry leaves
 the slot due. Cancellation cannot recall accepted external writes. Since round 85
 Python renews leases from a background thread and refuses
@@ -633,8 +636,8 @@ executors receive the stored `config` decoded with
 `pycompat::json_loads` after the spec type is known; D-11 documents become
 the spec's `critical` message (the CPython digit-limit text, or `config is
 not valid JSON: <err>`), and a condition's `tags_filter` likewise its
-`evaluation error: ...`. The Rust agent computes `next_run_time` from the same
-clock reading it uses for `last_run_at`, before claiming or executing the spec.
+`evaluation error: ...`. The Rust agent computes `next_run_time` before claiming or
+executing the spec, from the run start; `last_run_at` is the spec's own start.
 A result beyond SQLite's INTEGER range counts as a failed spec and leaves
 its row untouched. Rust continues to later specs and includes the failure in the
 heartbeat totals, with a fixed spec-ID diagnostic subject to the five-sample cap.

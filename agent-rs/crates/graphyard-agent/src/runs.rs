@@ -255,31 +255,31 @@ pub(crate) async fn run_metric_specs_until_shutdown<E: SpecExecutors, C: Clock>(
             interrupted = true;
             break;
         }
-        let run_at = if due_only { clock.now() } else { now };
-        let outcome =
-            match run_metric_spec(store, executors, clock, &mut state, &spec, run_at, due_only)
-                .await
-            {
-                Ok(Some(outcome)) => outcome,
-                Ok(None) => continue,
-                Err(RunError::NextRunTimeOverflow) => {
-                    log::error!("Collection schedule overflow spec_id={}", spec.id);
-                    run.total += 1;
-                    run.failed += 1;
-                    if errors.len() < MAX_HEARTBEAT_ERRORS {
-                        errors.push(format!(
-                            "spec_id={}: next run time exceeds SQLite INTEGER range",
-                            spec.id
-                        ));
-                    }
-                    continue;
+        let outcome = match run_metric_spec(
+            store, executors, clock, &mut state, &spec, now, due_only,
+        )
+        .await
+        {
+            Ok(Some(outcome)) => outcome,
+            Ok(None) => continue,
+            Err(RunError::NextRunTimeOverflow) => {
+                log::error!("Collection schedule overflow spec_id={}", spec.id);
+                run.total += 1;
+                run.failed += 1;
+                if errors.len() < MAX_HEARTBEAT_ERRORS {
+                    errors.push(format!(
+                        "spec_id={}: next run time exceeds SQLite INTEGER range",
+                        spec.id
+                    ));
                 }
-                Err(RunError::Store(err)) if run.total > 0 => {
-                    store_error = Some(err);
-                    break;
-                }
-                Err(err) => return Err(err),
-            };
+                continue;
+            }
+            Err(RunError::Store(err)) if run.total > 0 => {
+                store_error = Some(err);
+                break;
+            }
+            Err(err) => return Err(err),
+        };
         run.total += 1;
         run.ingested += outcome.ingested;
         run.skipped += outcome.skipped;
@@ -352,12 +352,20 @@ async fn run_metric_spec<E: SpecExecutors, C: Clock>(
     clock: &C,
     state: &mut RunState,
     spec: &SpecRow,
-    run_at: UtcDateTime,
+    sweep_at: UtcDateTime,
     due_only: bool,
 ) -> Result<Option<SpecOutcome>, RunError> {
+    let run_at = if due_only { clock.now() } else { sweep_at };
     let run_ts = run_at.timestamp();
-    let next_run_time = run_ts
+    // Count from the start of the sweep, which is also what the due scan
+    // compares: a spec that starts a second later in the sweep would otherwise
+    // miss every other sweep. Always move past this claim, so a stale owner
+    // can never match the new schedule.
+    let next_run_time = sweep_at
+        .timestamp()
         .checked_add(spec.interval_seconds.max(1))
+        .zip(run_ts.checked_add(1))
+        .map(|(regular, after_claim)| regular.max(after_claim))
         .ok_or(RunError::NextRunTimeOverflow)?;
     let lease_seconds = spec.interval_seconds.clamp(3, 300);
     let claim = spec.claim_identity();

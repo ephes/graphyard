@@ -2430,6 +2430,11 @@ def run_metric_collection_specs_once(
         run_at = timezone.now() if due_only else now
         run_ts = int(run_at.timestamp())
         interval = max(1, int(spec.interval_seconds))
+        # Count from the start of the sweep, which is also what the due filter
+        # compares: a spec that starts a second later in the sweep would
+        # otherwise miss every other sweep. Always move past this claim, so a
+        # stale owner can never match the new schedule.
+        next_run_time = max(now_ts + interval, run_ts + 1)
         if due_only:
             lease_seconds = _collection_lease_seconds(interval)
             claim_until = run_ts + lease_seconds
@@ -2469,7 +2474,7 @@ def run_metric_collection_specs_once(
             last_run_at=run_at,
             last_status=status,
             last_error=error_msg,
-            next_run_time=run_ts + interval,
+            next_run_time=next_run_time,
         ):
             logger.info("Collection superseded spec_id=%s", spec.pk)
             continue

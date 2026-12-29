@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Due collectors keep their interval (Python and Rust agent). The next run
+  counted from the second a collector started, but the due check compares the
+  start of the sweep. A collector that started a second or more into its sweep
+  was therefore not yet due in the next matching one and ran one sweep late: with
+  60-second sweeps a 60-second collector ran every 120 seconds and a 300-second
+  collector every 360. The next run now counts from the start of the sweep.
+  Present since collectors claim their slot (agent-rs 0.3.0). No migration. The
+  Rust agent needs a new release.
+
 - `POST /v1/metrics` accepts a newline-delimited batch that holds a single
   metric. Before, it answered 400, and a sender that does not retry a 400 lost
   the value. Arrays (what Vector sends by default) were never affected.

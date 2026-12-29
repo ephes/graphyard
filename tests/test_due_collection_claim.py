@@ -262,6 +262,62 @@ def test_claim_refuses_a_definition_edited_after_load(monkeypatch):
     assert seen == [new_config]
 
 
+@pytest.mark.django_db
+def test_specs_started_late_in_a_sweep_stay_due_every_interval(monkeypatch):
+    for name in ("a first", "b second", "c third"):
+        MetricCollectionSpec.objects.create(
+            name=name,
+            spec_type=MetricCollectionSpecType.HTTP_JSON_METRIC,
+            interval_seconds=60,
+            next_run_time=0,
+            config={},
+        )
+    start = datetime(2026, 3, 4, 12, tzinfo=UTC)
+    current = [start]
+    monkeypatch.setattr(services.timezone, "now", lambda: current[0])
+
+    def collect(item):
+        # Every collection takes two seconds, so the later specs start in a
+        # later second than the sweep.
+        current[0] += timedelta(seconds=2)
+        return StatusLevel.OK, 1, 0, ""
+
+    monkeypatch.setattr(services, "_run_single_metric_collection_spec", collect)
+    totals = []
+    for sweep in range(4):
+        current[0] = start + timedelta(seconds=60 * sweep)
+        totals.append(services.run_metric_collection_specs_once(due_only=True).total)
+    assert totals == [3, 3, 3, 3]
+    # `last_run_at` still tells when the spec itself started.
+    last = MetricCollectionSpec.objects.get(name="c third")
+    assert last.last_run_at == start + timedelta(seconds=184)
+
+
+@pytest.mark.django_db
+def test_schedule_moves_past_the_claim_when_a_sweep_outlasts_the_interval(monkeypatch):
+    for name in ("a slow", "b short"):
+        MetricCollectionSpec.objects.create(
+            name=name,
+            spec_type=MetricCollectionSpecType.HTTP_JSON_METRIC,
+            interval_seconds=60,
+            next_run_time=0,
+            config={},
+        )
+    start = datetime(2026, 3, 4, 12, tzinfo=UTC)
+    current = [start]
+    monkeypatch.setattr(services.timezone, "now", lambda: current[0])
+
+    def collect(item):
+        if item.name == "a slow":
+            current[0] += timedelta(seconds=100)
+        return StatusLevel.OK, 1, 0, ""
+
+    monkeypatch.setattr(services, "_run_single_metric_collection_spec", collect)
+    services.run_metric_collection_specs_once(due_only=True)
+    short = MetricCollectionSpec.objects.get(name="b short")
+    assert short.next_run_time == int(start.timestamp()) + 101
+
+
 def _short_spec():
     return MetricCollectionSpec.objects.create(
         name="synthetic",
