@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update dependencies.
+
 - The start page, the login and the inventory pages fit a phone. Wide tables
   scroll inside their own box and long names wrap; before, one long name made
   the whole page scroll sideways, on a desktop screen too. In the conditions
