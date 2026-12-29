@@ -16,8 +16,9 @@ later agent fixes, release `agent-rs-v0.4.2` the agent fixes merged after it,
 release `agent-rs-v0.4.3` the Home Assistant entity metadata and climate
 attributes of the env scan, release `agent-rs-v0.4.4` the agent fixes merged
 after it, release `agent-rs-v0.4.5` the agent fixes merged after 0.4.4,
-release `agent-rs-v0.4.6` HTTP response logs for failures only
-(CHANGELOG). S1: the workspace, the toolchain pin,
+release `agent-rs-v0.4.6` HTTP response logs for failures only,
+release `agent-rs-v0.4.7` collector intervals counted from the start of the
+sweep (CHANGELOG). S1: the workspace, the toolchain pin,
 the cargo-deny policy, the CI `rust` job, the `just rs-*` recipes, the shared
 model types (`graphyard_core::model`) and the fixture pipeline with its drift
 test. S2: the CPython compatibility helpers (`graphyard_core::pycompat`), the

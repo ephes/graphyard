@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+## agent-rs-v0.4.7 — 2026-12-29
+
+Rust agent release 0.4.7 (`agent-rs/`), to be built and published locally by
+`agent-rs/scripts/local_release.py`. It carries the *Rust agent* entries below,
+merged since `agent-rs-v0.4.6`. No new schema and no new configuration:
+`--check-schema` still needs graphyard migration
+`0015_alter_conditiondefinition_breach_minutes_and_more`.
+
+### Rust agent
+
+- Due collectors keep their interval (Python and Rust agent). The next run
+  counted from the second a collector started, but the due check compares the
+  start of the sweep. A collector that started a second or more into its sweep
+  was therefore not yet due in the next matching one and ran one sweep late: with
+  60-second sweeps a 60-second collector ran every 120 seconds and a 300-second
+  collector every 360. The next run now counts from the start of the sweep.
+  Both times are whole seconds, so a sweep can still be missed now and then when
+  sweeps start right at a second boundary: within about a millisecond for the
+  Rust agent, up to 0.2 seconds before it for the Python fallback.
+  Present since collectors claim their slot (agent-rs 0.3.0). No migration.
+
+- `serde`, `serde_core` and `serde_derive` 1.0.230 and `pin-project-lite` 0.2.19
+  replace locked versions that were withdrawn (yanked) from crates.io.
+
+- The tests run in about half the time and no longer depend on how busy the
+  machine is. Most of the time was waiting: small test servers took up to half a
+  second to stop, the fixture check rendered everything four times, and on macOS
+  every HTTP test case of the Rust agent read the system certificates again. The
+  deadline tests now check which limit ended a request instead of timing it with
+  a stopwatch. No change to the service or the agents.
+  `agent-rs/fixtures/generate.py --check` accepts `--dir` several times and
+  renders only once.
+
+### Service, health dashboard and dependencies
+
+Not part of the agent archive; the service is deployed from `main`.
+
 - `just deploy` looks for ops-control in `~/projects/ops-control` by default. The
   old default pointed to a workspace that no longer exists, so the command failed
   unless `OPS_CONTROL` was set. The README also says that a deploy takes the
@@ -21,27 +58,6 @@
   tab. A range whose start lies after its end says so and keeps both dates. An
   experiment without a single counted day no longer reads "zu selten
   umgesetzt". No migration.
-
-- The tests run in about half the time and no longer depend on how busy the
-  machine is. Most of the time was waiting: small test servers took up to half a
-  second to stop, the fixture check rendered everything four times, and on macOS
-  every HTTP test case of the Rust agent read the system certificates again. The
-  deadline tests now check which limit ended a request instead of timing it with
-  a stopwatch. No change to the service or the agents.
-  `agent-rs/fixtures/generate.py --check` accepts `--dir` several times and
-  renders only once.
-
-- Due collectors keep their interval (Python and Rust agent). The next run
-  counted from the second a collector started, but the due check compares the
-  start of the sweep. A collector that started a second or more into its sweep
-  was therefore not yet due in the next matching one and ran one sweep late: with
-  60-second sweeps a 60-second collector ran every 120 seconds and a 300-second
-  collector every 360. The next run now counts from the start of the sweep.
-  Both times are whole seconds, so a sweep can still be missed now and then when
-  sweeps start right at a second boundary: within about a millisecond for the
-  Rust agent, up to 0.2 seconds before it for the Python fallback.
-  Present since collectors claim their slot (agent-rs 0.3.0). No migration. The
-  Rust agent needs a new release.
 
 - `POST /v1/metrics` accepts a newline-delimited batch that holds a single
   metric. Before, it answered 400, and a sender that does not retry a 400 lost
@@ -100,6 +116,11 @@
   weeks before. The result says "works" or "does not work" only when the data
   support it. Run the health database migration `0002_experiments` (new tables
   only) before the restart. Regular visits now keep the login alive.
+
+## Entries up to agent-rs-v0.4.6 — 2026-12-23
+
+The service and all earlier agent releases; each agent release has its own entry
+below.
 
 - Rust agent (`agent-rs/`): version 0.4.6, released as `agent-rs-v0.4.6`
   (built and published locally by `agent-rs/scripts/local_release.py`). It
