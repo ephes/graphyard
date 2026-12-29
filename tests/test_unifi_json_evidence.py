@@ -128,6 +128,16 @@ def test_duplicate_device_evidence_is_atomic(monkeypatch, body):
         + b",".join([b"[" + b",".join([b"0"] * 4000) + b"]"] * (MAX_NODES // 4000))
         + b"]}",
     ],
+    ids=[
+        "devices",
+        "unrelated-array",
+        "unrelated-depth",
+        "ports",
+        "nested-field",
+        "nested-name",
+        "long-name",
+        "nodes",
+    ],
 )
 def test_response_expansion_refuses_before_selection(monkeypatch, body):
     # A refused response must not even reach device selection/string conversion.
@@ -326,6 +336,7 @@ def test_too_deep_fallback_has_bounded_temporary_allocation():
         (b"[" * 40 + b"]" * 40, "UniFi JSON depth limit"),
         (b"[" + b",".join([b"0"] * (MAX_ARRAY_ITEMS + 1)) + b"]", "UniFi array limit"),
     ],
+    ids=["work", "depth", "array"],
 )
 def test_structural_limits_refused_before_decoding(monkeypatch, body, message):
     from graphyard import unifi_json

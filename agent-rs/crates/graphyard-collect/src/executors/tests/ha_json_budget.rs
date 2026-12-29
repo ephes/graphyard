@@ -18,6 +18,7 @@ use crate::http::HttpContext;
 use crate::http::resolve::Lookup;
 use crate::http::tests::logs;
 use crate::http::tests::server::{Reply, Server, StubLookup, response};
+use crate::http::tests::test_context;
 use crate::http::tests::transport::tls_material;
 
 const DRIP_INTERVAL: Duration = Duration::from_millis(50);
@@ -75,14 +76,14 @@ async fn dripping_json_hits_the_total_deadline() {
         let started = Instant::now();
         let outcome = run(
             "http_json_metric",
-            &HttpContext::new(),
+            &test_context(),
             &sink,
             &mut RunState::new(),
             &config,
         )
         .await;
         let elapsed = started.elapsed();
-        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+        assert!(elapsed < DRIP_GIVE_UP, "{elapsed:?}");
         if let Some(at_least) = at_least {
             assert!(elapsed >= at_least, "{elapsed:?}");
         }
@@ -125,7 +126,7 @@ async fn ha_deadline_covers_headers_and_body() {
             let started = Instant::now();
             let outcome = run(
                 spec_type,
-                &HttpContext::new(),
+                &test_context(),
                 &sink,
                 &mut RunState::new(),
                 &config,
@@ -133,7 +134,7 @@ async fn ha_deadline_covers_headers_and_body() {
             .await;
             let elapsed = started.elapsed();
             let context = format!("{spec_type} {mode}");
-            assert!(elapsed < Duration::from_secs(2), "{context}: {elapsed:?}");
+            assert!(elapsed < DRIP_GIVE_UP, "{context}: {elapsed:?}");
             assert_eq!(
                 outcome,
                 SpecOutcome::new(
@@ -168,7 +169,7 @@ async fn json_stream_preserves_authentication_and_tls() {
     )
     .await;
     let lookup: Arc<dyn Lookup> = Arc::new(StubLookup::loopback());
-    let http = HttpContext::new().with_lookup(lookup);
+    let http = test_context().with_lookup(lookup);
     let url = format!("https://tls.test:{}/", server.port());
     for (auth, expected) in [
         (json!({"bearer_token": "test-bearer"}), "Bearer test-bearer"),
@@ -223,7 +224,7 @@ async fn mapping_warnings_are_once_per_run() {
         "last_updated": "2026-03-04T12:00:00Z", "attributes": {"device_class": "temperature"}}]"#;
     let server = Server::start(|_| response("200 OK", &[], body)).await;
     let config = json!({"base_url": server.origin(), "access_token": "token"});
-    let http = HttpContext::new();
+    let http = test_context();
     let sink = ClockedSink::new(now_utc());
     let warning =
         "Spec budget missing config.subject_mapping; using default entity_name_slug mapping";
@@ -279,7 +280,7 @@ async fn ha_work_envelope_refuses_before_matching_or_writing() {
         let mut state = RunState::new();
         let outcome = run(
             "home_assistant_env_scan",
-            &HttpContext::new(),
+            &test_context(),
             &sink,
             &mut state,
             &config,
@@ -320,7 +321,7 @@ async fn ha_output_envelope_refuses_tag_amplification_without_partial_writes() {
     let sink = ClockedSink::new(now_utc());
     let outcome = run(
         "home_assistant_env_scan",
-        &HttpContext::new(),
+        &test_context(),
         &sink,
         &mut RunState::new(),
         &config,
@@ -356,7 +357,7 @@ async fn ha_adversarial_mapping_failure_never_publishes_neighbors() {
         let sink = ClockedSink::new(now_utc());
         let outcome = run(
             "home_assistant_env_scan",
-            &HttpContext::new(),
+            &test_context(),
             &sink,
             &mut RunState::new(),
             &config,
@@ -386,7 +387,7 @@ async fn ha_malformed_identity_is_counted_without_discarding_valid_neighbors() {
         let sink = ClockedSink::new(now_utc());
         let outcome = run(
             "home_assistant_env_scan",
-            &HttpContext::new(),
+            &test_context(),
             &sink,
             &mut RunState::new(),
             &config,
@@ -408,7 +409,7 @@ async fn ha_malformed_identity_is_counted_without_discarding_valid_neighbors() {
         bad_config["entity_id_regex"] = json!("(");
         let outcome = run(
             "home_assistant_env_scan",
-            &HttpContext::new(),
+            &test_context(),
             &sink,
             &mut RunState::new(),
             &bad_config,
@@ -433,7 +434,7 @@ async fn cookie_jar_refusal_publishes_no_metrics() {
     let sink = ClockedSink::new(now_utc());
     let outcome = run(
         "http_json_metric",
-        &HttpContext::new(),
+        &test_context(),
         &sink,
         &mut RunState::new(),
         &config,
@@ -467,7 +468,7 @@ async fn encoded_byte_refusal_publishes_no_metrics() {
     let sink = ClockedSink::new(now_utc());
     let outcome = run(
         "http_json_metric",
-        &HttpContext::new(),
+        &test_context(),
         &sink,
         &mut RunState::new(),
         &config,

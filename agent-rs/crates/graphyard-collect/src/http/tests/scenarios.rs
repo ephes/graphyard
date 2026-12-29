@@ -12,7 +12,8 @@ use graphyard_core::pycompat::json_loads;
 use super::fixture::{cases, hex_bytes, number, text};
 use super::logs;
 use super::server::{Reply, Server};
-use crate::http::client::{ClientOptions, HttpClient, HttpContext};
+use super::test_context;
+use crate::http::client::{ClientOptions, HttpClient};
 use crate::http::deadline::Deadline;
 use crate::http::error::HttpError;
 use crate::http::probe::{read_http_json, run_page_probe};
@@ -120,7 +121,7 @@ fn check_common(case: &Value, server: &Server, error: Option<&HttpError>) {
 }
 
 fn client() -> HttpClient {
-    HttpClient::new(&HttpContext::new(), &ClientOptions::new(10.0, true))
+    HttpClient::new(&test_context(), &ClientOptions::new(10.0, true))
 }
 
 #[tokio::test]

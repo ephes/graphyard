@@ -21,7 +21,7 @@ spec.loader.exec_module(probe)
 
 @contextmanager
 def running(server):
-    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     worker.start()
     try:
         yield f"http://127.0.0.1:{server.server_port}/v1/inventory"

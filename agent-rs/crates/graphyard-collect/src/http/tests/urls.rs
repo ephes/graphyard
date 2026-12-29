@@ -4,13 +4,14 @@
 use num_traits::ToPrimitive;
 
 use super::fixture::{cases, number, opt_text, text};
-use crate::http::client::{ClientOptions, HttpClient, HttpContext, Method, Request, check_scheme};
+use super::test_context;
+use crate::http::client::{ClientOptions, HttpClient, Method, Request, check_scheme};
 use crate::http::error::ErrorKind;
 use crate::http::url::{HttpxUrl, urljoin};
 
 #[test]
 fn urls_parse_render_and_classify_like_httpx() {
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(10.0, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(10.0, true));
     for case in cases("urls") {
         let input = text(case, "url");
         let parsed = HttpxUrl::parse(input);
@@ -152,7 +153,7 @@ fn invalid_url_is_not_an_http_error() {
 
 #[test]
 fn every_httpx_request_target_goes_on_the_wire() {
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(10.0, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(10.0, true));
     for case in cases("urls") {
         let Some(target) = opt_text(&case["send"], "target") else {
             continue;

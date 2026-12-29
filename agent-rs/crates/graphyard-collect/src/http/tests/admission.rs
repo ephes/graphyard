@@ -1,6 +1,7 @@
 //! Transport admission regressions; synthetic evidence and loopback only.
 use super::server::{Server, response};
-use crate::http::client::{ClientOptions, HttpClient, HttpContext, Method};
+use super::test_context;
+use crate::http::client::{ClientOptions, HttpClient, Method};
 use crate::http::probe::send_following_redirects;
 
 #[tokio::test]
@@ -13,7 +14,7 @@ async fn explicit_host_is_refreshed_only_on_cross_origin_redirect() {
     })
     .await;
     let client = HttpClient::new(
-        &HttpContext::new(),
+        &test_context(),
         &ClientOptions::new(5.0, true)
             .header("hOsT", "custom.test")
             .header("Authorization", "Bearer synthetic"),
@@ -47,7 +48,7 @@ async fn explicit_cookie_wins_until_redirect_rebuilds_from_jar() {
         _ => response("200 OK", &[], b"ok"),
     })
     .await;
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(5.0, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(5.0, true));
     let seed = client
         .build_request(Method::Get, &format!("{}/seed", server.origin()), &[], None)
         .unwrap();
@@ -110,7 +111,7 @@ async fn single_label_cookie_domains_cannot_cross_sites() {
         _ => response("200 OK", &[], b"ok"),
     })
     .await;
-    let context = HttpContext::new().with_lookup(Arc::new(StubLookup::loopback()));
+    let context = test_context().with_lookup(Arc::new(StubLookup::loopback()));
     let client = HttpClient::new(&context, &ClientOptions::new(5.0, true));
     let request = client
         .build_request(
@@ -156,7 +157,7 @@ async fn cookie_jar_count_is_bounded_across_redirects() {
         response("302 Found", &headers, b"")
     })
     .await;
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(5.0, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(5.0, true));
     let request = client
         .build_request(Method::Get, &format!("{}/0", server.origin()), &[], None)
         .unwrap();
@@ -176,7 +177,7 @@ async fn cookie_jar_count_is_bounded_across_redirects() {
         256
     );
     // A new spec client has its own empty jar.
-    let independent = HttpClient::new(&HttpContext::new(), &ClientOptions::new(5.0, true));
+    let independent = HttpClient::new(&test_context(), &ClientOptions::new(5.0, true));
     assert!(
         !independent
             .hyper_request(&request)
@@ -198,7 +199,7 @@ async fn cookie_jar_bytes_account_for_replacements_without_accumulating() {
         response("200 OK", &[("Set-Cookie", &value)], b"")
     })
     .await;
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(5.0, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(5.0, true));
     for path in ["exact", "exact", "grow", "shrink", "extra"] {
         let request = client
             .build_request(
@@ -237,7 +238,7 @@ async fn excessive_content_encoding_is_refused_before_reading_body() {
             give_up: Duration::from_secs(5),
         })
         .await;
-        let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(0.5, true));
+        let client = HttpClient::new(&test_context(), &ClientOptions::new(0.5, true));
         let request = client
             .build_request(Method::Get, &server.origin(), &[], None)
             .unwrap();
@@ -285,7 +286,7 @@ async fn encoded_byte_overflow_aborts_a_chunked_connection_before_body_completio
         let mut byte = [0];
         assert!(matches!(stream.read(&mut byte).await, Ok(0) | Err(_)));
     });
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(0.5, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(0.5, true));
     let request = client
         .build_request(Method::Get, &format!("http://{address}/"), &[], None)
         .unwrap();
@@ -324,7 +325,7 @@ async fn encoded_byte_diagnostic_survives_page_probe_redirect_accounting() {
         }
     })
     .await;
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(5.0, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(5.0, true));
     let err = run_page_probe(
         &client,
         &format!("{}/first", server.origin()),

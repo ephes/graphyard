@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The tests run in about half the time and no longer depend on how busy the
+  machine is. Most of the time was waiting: small test servers took up to half a
+  second to stop, the fixture check rendered everything four times, and on macOS
+  every HTTP test case of the Rust agent read the system certificates again. The
+  deadline tests now check which limit ended a request instead of timing it with
+  a stopwatch. No change to the service or the agents.
+  `agent-rs/fixtures/generate.py --check` accepts `--dir` several times and
+  renders only once.
+
 - Due collectors keep their interval (Python and Rust agent). The next run
   counted from the second a collector started, but the due check compares the
   start of the sweep. A collector that started a second or more into its sweep

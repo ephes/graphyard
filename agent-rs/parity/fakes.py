@@ -175,7 +175,10 @@ class _Fake:
             server.fake = self
             self._server = server
             self.port = server.server_address[1]
-            self._thread = threading.Thread(target=server.serve_forever, daemon=True)
+            # shutdown() waits for the next poll, by default up to 0.5 s.
+            self._thread = threading.Thread(
+                target=server.serve_forever, args=(0.01,), daemon=True
+            )
             self._thread.start()
         except BaseException:
             server.server_close()

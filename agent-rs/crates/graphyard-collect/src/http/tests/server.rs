@@ -4,7 +4,7 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -254,6 +254,15 @@ impl StubLookup {
             gate: None,
             fail: Vec::new(),
             calls: AtomicUsize::new(0),
+        }
+    }
+
+    /// Wait until `count` lookups have started: their blocking threads may
+    /// start later than the deadline of the request that asked for them.
+    pub async fn wait_for_calls(&self, count: usize) {
+        let give_up = Instant::now() + Duration::from_secs(30);
+        while self.calls.load(Ordering::SeqCst) < count && Instant::now() < give_up {
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
 }

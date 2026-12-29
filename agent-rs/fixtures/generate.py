@@ -13,6 +13,8 @@ Usage::
     uv run python agent-rs/fixtures/generate.py --check   # exit 1 on drift
     uv run python agent-rs/fixtures/generate.py --list    # print the file names
 
+``--check`` renders every file once and compares it with each ``--dir`` given.
+
 Builders live in sibling modules ``gen_<topic>.py`` (one or more per slice),
 each exporting ``GENERATORS: dict[str, Callable[[], object]]`` that maps a
 fixture file name (relative to this directory) to a function returning its
@@ -109,9 +111,7 @@ def render(content: object) -> str:
     return json.dumps(content, indent=1, ensure_ascii=True, allow_nan=False) + "\n"
 
 
-def check_fixtures(
-    generators: Mapping[str, Builder], directory: Path = FIXTURES_DIR
-) -> list[str]:
+def check_fixtures(rendered: Mapping[str, str], directory: Path) -> list[str]:
     """Return the problems of the fixture files in ``directory``.
 
     A generated file that is missing or differs from a fresh render is
@@ -121,13 +121,13 @@ def check_fixtures(
     the generated files they hold.
     """
     problems = []
-    for name, builder in generators.items():
+    for name, text in rendered.items():
         path = directory / name
         current = path.read_text(encoding="utf-8") if path.is_file() else None
-        if current != render(builder()):
+        if current != text:
             problems.append(f"stale: {name}")
     for path in sorted(directory.glob("*.json")):
-        if path.name not in generators:
+        if path.name not in rendered:
             problems.append(f"orphan: {path.name}")
     return problems
 
@@ -142,10 +142,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dir",
         type=Path,
-        default=FIXTURES_DIR,
-        help="fixture directory to check or write (default: this directory)",
+        action="append",
+        help="fixture directory to check or write (default: this directory); "
+        "repeat it to compare one render with several directories",
     )
     args = parser.parse_args(argv)
+    directories = args.dir or [FIXTURES_DIR]
     if os.environ.get("PYTHONHASHSEED") != "0":
         # Set and dict-of-set reprs in Python messages depend on the hash
         # seed; a fixed seed keeps every render identical.
@@ -162,15 +164,21 @@ def main(argv: list[str] | None = None) -> int:
             print(name)
         return 0
     if args.check:
-        problems = check_fixtures(generators, args.dir)
-        for problem in problems:
-            print(f"{problem} (run `just rs-fixtures`)", file=sys.stderr)
-        return 1 if problems else 0
+        rendered = {name: render(builder()) for name, builder in generators.items()}
+        stale = False
+        for directory in directories:
+            where = f"{directory}: " if len(directories) > 1 else ""
+            for problem in check_fixtures(rendered, directory):
+                stale = True
+                print(f"{where}{problem} (run `just rs-fixtures`)", file=sys.stderr)
+        return 1 if stale else 0
     for name, builder in generators.items():
-        path = args.dir / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(render(builder()), encoding="utf-8")
-        print(f"wrote {path}")
+        text = render(builder())
+        for directory in directories:
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            print(f"wrote {path}")
     return 0
 
 

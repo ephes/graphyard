@@ -11,6 +11,7 @@ use rustls::pki_types::CertificateDer;
 
 use super::logs;
 use super::server::{Reply, Server, StubLookup, response};
+use super::test_context;
 use crate::http::client::{ClientOptions, HttpClient, HttpContext, Method};
 use crate::http::deadline::Deadline;
 use crate::http::error::ErrorKind;
@@ -22,7 +23,7 @@ fn client(context: &HttpContext, options: &ClientOptions) -> HttpClient {
 }
 
 fn default_client() -> HttpClient {
-    client(&HttpContext::new(), &ClientOptions::new(10.0, true))
+    client(&test_context(), &ClientOptions::new(10.0, true))
 }
 
 fn gzip(data: &[u8]) -> Vec<u8> {
@@ -89,7 +90,7 @@ async fn client_headers_and_authentication_are_sent() {
         .basic_auth("user", "pass");
     for options in [bearer, basic] {
         read_http_json(
-            &client(&HttpContext::new(), &options),
+            &client(&test_context(), &options),
             &url,
             100,
             &Deadline::none(),
@@ -217,7 +218,7 @@ async fn automatic_redirects_follow_httpx_rules() {
     })
     .await;
     let client = client(
-        &HttpContext::new(),
+        &test_context(),
         &ClientOptions::new(10.0, true).header("Authorization", "Bearer t"),
     );
     let origin = server.origin();
@@ -318,7 +319,7 @@ async fn client_auth_runs_once_per_send() {
     .await;
     let origin = server.origin();
     let client = client(
-        &HttpContext::new(),
+        &test_context(),
         &ClientOptions::new(10.0, true).basic_auth("user", "pass"),
     );
     for path in ["/cross", "/same"] {
@@ -530,7 +531,7 @@ async fn transport_failures_have_httpx_classes() {
     })
     .await;
     let origin = server.origin();
-    let client = client(&HttpContext::new(), &ClientOptions::new(0.3, true));
+    let client = client(&test_context(), &ClientOptions::new(0.3, true));
     let probe = |path: &'static str| {
         let url = format!("{origin}{path}");
         let client = &client;
@@ -587,7 +588,7 @@ async fn lookup_failures_are_connect_errors_with_the_gaierror_text() {
         fail: vec!["missing.test".to_owned()],
         ..StubLookup::loopback()
     });
-    let context = HttpContext::new().with_lookup(lookup);
+    let context = test_context().with_lookup(lookup);
     let err = run_page_probe(
         &client(&context, &ClientOptions::new(5.0, true)),
         "http://missing.test/",
@@ -610,7 +611,7 @@ async fn hosts_and_ports_reach_getaddrinfo_as_httpx_writes_them() {
         fail: vec!["ho%41st.test".to_owned()],
         ..StubLookup::loopback()
     });
-    let stubbed = HttpContext::new().with_lookup(lookup);
+    let stubbed = test_context().with_lookup(lookup);
     let err = run_page_probe(
         &client(&stubbed, &ClientOptions::new(5.0, true)),
         "http://ho%41st.test/",
@@ -700,10 +701,10 @@ async fn tls_verification_follows_verify_tls() {
     let (root, acceptor) = tls_material();
     let server = Server::start_with(|_| response("200 OK", &[], b"{}"), Some(acceptor)).await;
     let lookup: Arc<dyn Lookup> = Arc::new(StubLookup::loopback());
-    let trusted = HttpContext::new()
+    let trusted = test_context()
         .with_lookup(Arc::clone(&lookup))
         .with_extra_root(root);
-    let untrusted = HttpContext::new().with_lookup(lookup);
+    let untrusted = test_context().with_lookup(lookup);
     let port = server.port();
     let read = |context: HttpContext, host: &'static str, verify: bool| async move {
         let client = client(&context, &ClientOptions::new(5.0, verify));
@@ -764,7 +765,7 @@ async fn verifying_tls_requires_at_least_one_usable_root_before_network_io() {
         loaded.certs = certs;
         loaded.errors = errors;
         let lookup = Arc::new(StubLookup::loopback());
-        let mut context = HttpContext::new().with_lookup(lookup.clone());
+        let mut context = test_context().with_lookup(lookup.clone());
         context.tls = Arc::new(TlsConfigs::new(roots_from_native(loaded)));
         let verifying = client(&context, &ClientOptions::new(5.0, true));
         let result = read_http_json(&verifying, &url, 100, &Deadline::none()).await;

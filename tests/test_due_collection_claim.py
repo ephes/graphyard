@@ -362,27 +362,35 @@ def test_transient_lock_during_renewal_is_retried(monkeypatch):
 @pytest.mark.django_db(transaction=True)
 def test_live_python_collector_renews_and_excludes_a_second_runner(monkeypatch):
     row = _short_spec()
+    now = [datetime(2026, 3, 4, 12, tzinfo=UTC)]
+    monkeypatch.setattr(services.timezone, "now", lambda: now[0])
     monkeypatch.setattr(services, "record_heartbeat", lambda *a, **k: None)
-    entered, finish = Event(), Event()
+    entered, finish, renewed_late = Event(), Event(), Event()
     calls = []
 
     def collect(item):
         calls.append(item.pk)
         if len(calls) == 1:
             entered.set()
-            assert finish.wait(15)
+            assert finish.wait(60)
         return StatusLevel.OK, 1, 0, ""
 
     monkeypatch.setattr(services, "_run_single_metric_collection_spec", collect)
     # Serialize the test's own DB writes so shared-cache in-memory SQLite
     # contention cannot obscure the lease result.
     update_lock = Lock()
+    renew = services._renew_collection_claim
+    # Far beyond the one-second interval and the three-second lease.
+    late = now[0] + timedelta(seconds=60)
     for name in ("_claim_due_collection_spec", "_renew_collection_claim"):
         original = getattr(services, name)
 
         def serialized(*args, _original=original):
             with update_lock:
-                return _original(*args)
+                claimed = _original(*args)
+            if _original is renew and claimed and args[2] > late.timestamp():
+                renewed_late.set()
+            return claimed
 
         monkeypatch.setattr(services, name, serialized)
 
@@ -397,8 +405,10 @@ def test_live_python_collector_renews_and_excludes_a_second_runner(monkeypatch):
         try:
             assert entered.wait(10)
             first_claim = _schedule(row.pk)
-            # Longer than the one-second interval and the three-second lease.
-            time.sleep(4)
+            # Only a renewal keeps the claim past its first lease.
+            assert first_claim < late.timestamp()
+            now[0] = late
+            assert renewed_late.wait(30)
             renewed = _schedule(row.pk)
             second = pool.submit(run).result(timeout=10)
         finally:

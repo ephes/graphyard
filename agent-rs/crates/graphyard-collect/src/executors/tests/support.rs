@@ -16,6 +16,7 @@ use crate::http::HttpContext;
 use crate::http::status::standard_reason_phrase;
 use crate::http::tests::logs;
 use crate::http::tests::server::{Reply, Server};
+use crate::http::tests::test_context;
 
 /// The request headers the fixtures record.
 const RECORDED_HEADERS: [&str; 6] = [
@@ -191,7 +192,7 @@ pub(super) async fn replay(case: &Value, origin: &str, run: Run) {
     let config = localise.json(&case["config"]);
     let sink = RecordingSink::from_case(case);
     logs::capture();
-    let result = run(&HttpContext::new(), &sink, text(case, "spec_name"), &config).await;
+    let result = run(&test_context(), &sink, text(case, "spec_name"), &config).await;
 
     // Outcome or raised exception.
     let p2 = case["p2"].as_bool().unwrap_or(false);

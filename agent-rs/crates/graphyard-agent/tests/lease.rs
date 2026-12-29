@@ -287,22 +287,23 @@ async fn live_collector_outlasts_short_interval_without_a_second_execution() {
     short_spec(&db);
     let a = Store::open(db.path(), &settings(&[])).unwrap();
     let b = Store::open(db.path(), &settings(&[])).unwrap();
+    let clock = AdjustableClock::new(1000);
     let collector = Deferred::new();
     let (first, second) = tokio::time::timeout(Duration::from_secs(15), async {
-        tokio::join!(
-            run_metric_specs(&a, &collector, &SystemClock, true),
-            async {
-                collector.entered.notified().await;
-                let first_claim = schedule(&db);
-                // Longer than both the one-second interval and the minimum lease.
-                tokio::time::sleep(Duration::from_secs(4)).await;
-                let renewed = schedule(&db);
-                let second = run_metric_specs(&b, &collector, &SystemClock, true).await;
-                collector.finish.notify_one();
-                assert!(renewed > first_claim, "the live owner must renew its claim");
-                second
+        tokio::join!(run_metric_specs(&a, &collector, &clock, true), async {
+            collector.entered.notified().await;
+            assert!(schedule(&db) >= 1003);
+            // The live owner must renew its claim before the first lease ends.
+            clock.seconds.store(1002, Ordering::SeqCst);
+            while schedule(&db) < 1005 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
             }
-        )
+            // Longer than both the one-second interval and the minimum lease.
+            clock.seconds.store(1004, Ordering::SeqCst);
+            let second = run_metric_specs(&b, &collector, &clock, true).await;
+            collector.finish.notify_one();
+            second
+        })
     })
     .await
     .unwrap();

@@ -17,6 +17,7 @@ use crate::executors::{ExecutorResult, execute_http_page_probe};
 use crate::http::HttpContext;
 use crate::http::tests::logs;
 use crate::http::tests::server::{Gate, GateGuard, Reply, Server, StubLookup, response};
+use crate::http::tests::test_context;
 
 const FIXTURE: &str = include_str!("../../../../../fixtures/page_probe.json");
 
@@ -66,16 +67,9 @@ fn failure_points() -> Vec<(String, f64)> {
 }
 
 /// `_assert_deadline_failure`.
-fn assert_deadline_failure(
-    result: &ExecutorResult,
-    sink: &RecordingSink,
-    elapsed: Duration,
-    total: f64,
-) {
-    assert!(
-        elapsed.as_secs_f64() < total + 1.5,
-        "returned after {elapsed:?}"
-    );
+fn assert_deadline_failure(result: &ExecutorResult, sink: &RecordingSink, elapsed: Duration) {
+    // Returned while the server was still dripping.
+    assert!(elapsed < DRIP_GIVE_UP, "returned after {elapsed:?}");
     let outcome = result.as_ref().expect("outcome");
     assert_eq!(outcome.status, StatusLevel::Warning);
     assert_eq!(outcome.ingested, 2);
@@ -86,12 +80,14 @@ fn assert_deadline_failure(
     assert_eq!(written_values(sink), failure_points());
 }
 
+const DRIP_GIVE_UP: Duration = Duration::from_secs(8);
+
 fn drip(prefix: &[u8], drip: &[u8]) -> Reply {
     Reply::Drip {
         prefix: prefix.to_vec(),
         drip: drip.to_vec(),
-        interval: Duration::from_millis(200),
-        give_up: Duration::from_secs(8),
+        interval: Duration::from_millis(50),
+        give_up: DRIP_GIVE_UP,
     }
 }
 
@@ -107,12 +103,12 @@ async fn deadline_bounds_dripping_headers() {
     let config = json!({
         "url": format!("{}/slow", server.origin()),
         "subject_id": "dripping_site",
-        "request_timeout_seconds": 1,
-        "total_timeout_seconds": 1.5,
+        "request_timeout_seconds": 30,
+        "total_timeout_seconds": 0.4,
     });
     let started = Instant::now();
-    let (result, sink) = probe(&HttpContext::new(), &config).await;
-    assert_deadline_failure(&result, &sink, started.elapsed(), 1.5);
+    let (result, sink) = probe(&test_context(), &config).await;
+    assert_deadline_failure(&result, &sink, started.elapsed());
     assert_eq!(
         result.expect("outcome").message,
         "collector failure: _PageProbeDeadlineExceeded"
@@ -131,12 +127,12 @@ async fn deadline_bounds_dripping_body() {
     let config = json!({
         "url": format!("{}/slow", server.origin()),
         "subject_id": "dripping_site",
-        "request_timeout_seconds": 1,
-        "total_timeout_seconds": 1.5,
+        "request_timeout_seconds": 30,
+        "total_timeout_seconds": 0.4,
     });
     let started = Instant::now();
-    let (result, sink) = probe(&HttpContext::new(), &config).await;
-    assert_deadline_failure(&result, &sink, started.elapsed(), 1.5);
+    let (result, sink) = probe(&test_context(), &config).await;
+    assert_deadline_failure(&result, &sink, started.elapsed());
 }
 
 #[tokio::test]
@@ -154,10 +150,10 @@ async fn default_deadline_is_three_request_timeouts() {
         "request_timeout_seconds": 0.5,
     });
     let started = Instant::now();
-    let (result, sink) = probe(&HttpContext::new(), &config).await;
+    let (result, sink) = probe(&test_context(), &config).await;
     let elapsed = started.elapsed();
     assert!(elapsed >= Duration::from_millis(1400), "{elapsed:?}");
-    assert_deadline_failure(&result, &sink, elapsed, 1.5);
+    assert_deadline_failure(&result, &sink, elapsed);
 }
 
 #[tokio::test]
@@ -176,7 +172,7 @@ async fn fast_page_is_unchanged() {
         "request_timeout_seconds": 2,
         "total_timeout_seconds": 5,
     });
-    let (result, sink) = probe(&HttpContext::new(), &config).await;
+    let (result, sink) = probe(&test_context(), &config).await;
     let outcome = result.expect("outcome");
     assert_eq!(outcome.status, StatusLevel::Ok);
     assert_eq!(outcome.message, "");
@@ -205,7 +201,7 @@ async fn abandoned_lookups_cap_new_probes() {
         gate: Some(Arc::clone(&gate)),
         ..StubLookup::loopback()
     });
-    let context = HttpContext::new()
+    let context = test_context()
         .with_lookup(lookup.clone())
         .with_limits(Duration::from_millis(50), 2);
     let config = json!({
@@ -229,13 +225,17 @@ async fn abandoned_lookups_cap_new_probes() {
             ["HTTP collector worker still running after cancellation"]
         );
     }
+    lookup.wait_for_calls(2).await;
     assert_eq!(lookup.calls.load(Ordering::SeqCst), 2);
 
+    // Refused at once: this probe has a minute, and does not wait for it.
+    let mut config = config;
+    config["total_timeout_seconds"] = json!(60);
     let started = Instant::now();
     let (result, sink) = probe(&context, &config).await;
     let elapsed = started.elapsed();
     let outcome = result.expect("outcome");
-    assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
     assert_eq!(outcome.status, StatusLevel::Warning);
     assert_eq!(
         outcome.message,
@@ -259,7 +259,7 @@ async fn urls_httpcore_rejects_take_the_warning_path() {
     ];
     for (url, message) in cases {
         let config = json!({"url": url, "subject_id": "example_site"});
-        let (result, sink) = probe(&HttpContext::new(), &config).await;
+        let (result, sink) = probe(&test_context(), &config).await;
         let outcome = result.expect("outcome");
         assert_eq!(outcome.status, StatusLevel::Warning, "{url}");
         assert_eq!(outcome.ingested, 2, "{url}");
@@ -280,7 +280,7 @@ async fn connection_failures_take_the_warning_path() {
         "subject_id": "example_site",
         "verify_tls": false,
     });
-    let (result, sink) = probe(&HttpContext::new(), &config).await;
+    let (result, sink) = probe(&test_context(), &config).await;
     let outcome = result.expect("outcome");
     assert_eq!(outcome.status, StatusLevel::Warning);
     assert!(
@@ -306,7 +306,7 @@ async fn probe_identity_does_not_publish_transport_credentials() {
         if let Some(identity) = explicit {
             config["source_entity_id"] = json!(identity);
         }
-        let (result, sink) = probe(&HttpContext::new(), &config).await;
+        let (result, sink) = probe(&test_context(), &config).await;
         assert_eq!(result.unwrap().ingested, 5);
         let requests = server.requests();
         assert_eq!(
@@ -343,7 +343,7 @@ async fn probe_identity_does_not_publish_transport_credentials() {
 async fn query_selected_endpoints_require_explicit_identity_before_transport() {
     let server = Server::start(|_| response("200 OK", &[], b"ok")).await;
     let config = json!({ "url": format!("{}/catalog?variant=a", server.origin()), "subject_id": "synthetic" });
-    let (result, sink) = probe(&HttpContext::new(), &config).await;
+    let (result, sink) = probe(&test_context(), &config).await;
     let outcome = result.unwrap();
     assert_eq!(outcome.status, StatusLevel::Critical);
     assert_eq!(

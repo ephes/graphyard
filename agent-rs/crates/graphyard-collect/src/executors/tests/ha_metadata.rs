@@ -10,8 +10,8 @@ use graphyard_core::model::{MetricPoint, SpecOutcome, StatusLevel};
 
 use super::ha_json::{ClockedSink, run_executor};
 use crate::executors::{RunState, now_utc};
-use crate::http::HttpContext;
 use crate::http::tests::server::{Recorded, Reply, Server, response};
+use crate::http::tests::test_context;
 
 fn states() -> Value {
     json!([
@@ -103,7 +103,7 @@ async fn scan(name: &str, config: &Value) -> (SpecOutcome, Vec<MetricPoint>) {
     let sink = ClockedSink::new(now_utc());
     let outcome = run_executor(
         "home_assistant_env_scan",
-        &HttpContext::new(),
+        &test_context(),
         &sink,
         &mut RunState::new(),
         name,

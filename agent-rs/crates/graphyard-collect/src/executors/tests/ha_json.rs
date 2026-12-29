@@ -23,6 +23,7 @@ use crate::http::status::standard_reason_phrase;
 use crate::http::tests::fixture::{hex_bytes, number, opt_text, text};
 use crate::http::tests::logs;
 use crate::http::tests::server::{Reply, Server};
+use crate::http::tests::test_context;
 
 /// A sink recording what the executor hands over, optionally failing (as
 /// the generator's recorders), with a fixed clock.
@@ -249,7 +250,7 @@ async fn http_json_keeps_the_spec_name_and_other_configured_tags() {
         "tags": {"spec_name": "other spec", "source": "mail-health", "priority": 3}
     });
 
-    let outcome = execute_http_json_metric(&HttpContext::new(), &sink, "mail queue depth", &config)
+    let outcome = execute_http_json_metric(&test_context(), &sink, "mail queue depth", &config)
         .await
         .expect("collector outcome");
     assert_eq!(outcome.ingested, 1);
@@ -269,7 +270,7 @@ async fn executor_scenarios_match_python() {
     let now = ts_of(text(fixture, "now"));
     let scenarios = fixture["scenarios"].as_array().expect("scenarios");
     assert!(scenarios.len() >= 60, "fixture has the full corpus");
-    let http = HttpContext::new();
+    let http = test_context();
     for scenario in scenarios {
         let name = text(scenario, "name");
         let server = scripted_server(scenario).await;

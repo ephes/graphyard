@@ -216,7 +216,7 @@ def test_settings_reject_invalid_throttle_limits(name, value, valid):
         env=environment,
         capture_output=True,
         text=True,
-        timeout=10,
+        timeout=60,
     )
     assert (result.returncode == 0) == valid
     if not valid:
@@ -243,7 +243,7 @@ def test_concurrent_logins_reserve_before_password_check(
         with lock:
             checks.append(kwargs["username"])
         entered.set()
-        assert release.wait(10)
+        assert release.wait(60)
         return None
 
     monkeypatch.setattr(ModelBackend, "authenticate", password_backend)
@@ -260,14 +260,14 @@ def test_concurrent_logins_reserve_before_password_check(
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(attempt, "synthetic")
-        assert entered.wait(5)
+        assert entered.wait(30)
         second = pool.submit(attempt, "synthetic" if scope == "pair" else "another")
         try:
-            assert completed.wait(5), "concurrent request reached the password backend"
+            assert completed.wait(30), "concurrent request reached the password backend"
             assert len(checks) == 1
         finally:
             release.set()
-        assert first.result(timeout=5) == second.result(timeout=5) == 200
+        assert first.result(timeout=30) == second.result(timeout=30) == 200
 
 
 def test_success_keeps_other_pending_reservations(settings):

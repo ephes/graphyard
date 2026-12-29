@@ -12,12 +12,15 @@ use graphyard_core::spec_config::{page_probe_total_timeout_config, request_timeo
 
 use super::logs;
 use super::server::{Gate, GateGuard, Reply, Server, StubLookup, response};
-use crate::http::client::{ClientOptions, HttpClient, HttpContext};
+use super::test_context;
+use crate::http::client::{ClientOptions, HttpClient, HttpContext, MAX_ABANDONED};
 use crate::http::deadline::{Deadline, run_with_deadline};
 use crate::http::error::{ErrorKind, HttpError};
 use crate::http::probe::{PageProbeResult, finish_json, read_http_json, run_page_probe};
 
-const DRIP_INTERVAL: Duration = Duration::from_millis(200);
+const DRIP_INTERVAL: Duration = Duration::from_millis(50);
+/// How long a dripping server keeps going. Returning earlier shows that the
+/// deadline ended the operation; a tighter bound would only measure the load.
 const DRIP_GIVE_UP: Duration = Duration::from_secs(8);
 
 fn drip(prefix: &[u8], drip: &[u8]) -> Reply {
@@ -57,21 +60,14 @@ async fn json_with_deadline(
     .await
 }
 
-/// `_assert_deadline_failure`: the deadline error, returned within the
-/// deadline plus the bounded close wait and slack.
-fn assert_deadline_failure<T: std::fmt::Debug>(
-    result: &Result<T, HttpError>,
-    elapsed: Duration,
-    total: f64,
-) {
+/// `_assert_deadline_failure`: the deadline error, returned while the server
+/// was still dripping.
+fn assert_deadline_failure<T: std::fmt::Debug>(result: &Result<T, HttpError>, elapsed: Duration) {
     let err = result.as_ref().expect_err("deadline failure");
     assert_eq!(err.kind, ErrorKind::DeadlineExceeded, "{err:?}");
     assert!(err.message.contains("total_timeout_seconds"), "{err:?}");
     assert!(err.kind.is_page_probe_warning());
-    assert!(
-        elapsed.as_secs_f64() < total + 1.5,
-        "returned after {elapsed:?}"
-    );
+    assert!(elapsed < DRIP_GIVE_UP, "returned after {elapsed:?}");
 }
 
 #[tokio::test]
@@ -85,18 +81,18 @@ async fn page_probe_deadline_bounds_dripping_headers() {
     .await;
     let started = Instant::now();
     let result = probe_with_deadline(
-        &HttpContext::new(),
+        &test_context(),
         &format!("{}/slow", server.origin()),
-        1.0,
-        1.5,
+        30.0,
+        0.4,
     )
     .await;
     let elapsed = started.elapsed();
-    assert_deadline_failure(&result, elapsed, 1.5);
-    assert!(elapsed >= Duration::from_millis(1400), "{elapsed:?}");
+    assert_deadline_failure(&result, elapsed);
+    assert!(elapsed >= Duration::from_millis(400), "{elapsed:?}");
     assert_eq!(
         result.unwrap_err().message,
-        "HTTP collector exceeded total_timeout_seconds=1.5"
+        "HTTP collector exceeded total_timeout_seconds=0.4"
     );
 }
 
@@ -111,13 +107,13 @@ async fn page_probe_deadline_bounds_dripping_body() {
     .await;
     let started = Instant::now();
     let result = probe_with_deadline(
-        &HttpContext::new(),
+        &test_context(),
         &format!("{}/slow", server.origin()),
-        1.0,
-        1.5,
+        30.0,
+        0.4,
     )
     .await;
-    assert_deadline_failure(&result, started.elapsed(), 1.5);
+    assert_deadline_failure(&result, started.elapsed());
 }
 
 #[tokio::test]
@@ -136,7 +132,7 @@ async fn default_deadline_is_three_request_timeouts() {
     .await;
     let started = Instant::now();
     let result = probe_with_deadline(
-        &HttpContext::new(),
+        &test_context(),
         &format!("{}/slow", server.origin()),
         request_timeout,
         total,
@@ -144,7 +140,7 @@ async fn default_deadline_is_three_request_timeouts() {
     .await;
     let elapsed = started.elapsed();
     assert!(elapsed >= Duration::from_millis(1400), "{elapsed:?}");
-    assert_deadline_failure(&result, elapsed, total);
+    assert_deadline_failure(&result, elapsed);
 }
 
 #[tokio::test]
@@ -157,14 +153,9 @@ async fn fast_page_is_unchanged_by_the_deadline() {
         )
     })
     .await;
-    let result = probe_with_deadline(
-        &HttpContext::new(),
-        &format!("{}/", server.origin()),
-        2.0,
-        5.0,
-    )
-    .await
-    .expect("fast page");
+    let result = probe_with_deadline(&test_context(), &format!("{}/", server.origin()), 2.0, 5.0)
+        .await
+        .expect("fast page");
     assert_eq!(result.status_code, 200);
     assert_eq!(result.redirect_count, 0);
     assert!((0.0..2.0).contains(&result.total_seconds));
@@ -173,7 +164,7 @@ async fn fast_page_is_unchanged_by_the_deadline() {
 
 #[tokio::test]
 async fn dripping_json_hits_the_total_deadline() {
-    for (request_timeout, total, explicit) in [(1.0, 0.4, true), (0.5, 1.5, false)] {
+    for (request_timeout, total, explicit) in [(30.0, 0.4, true), (0.5, 1.5, false)] {
         let server = Server::start(|_| {
             drip(
                 b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"value\":",
@@ -183,14 +174,14 @@ async fn dripping_json_hits_the_total_deadline() {
         .await;
         let started = Instant::now();
         let result = json_with_deadline(
-            &HttpContext::new(),
+            &test_context(),
             &format!("{}/slow", server.origin()),
             request_timeout,
             total,
         )
         .await;
         let elapsed = started.elapsed();
-        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+        assert!(elapsed < DRIP_GIVE_UP, "{elapsed:?}");
         if !explicit {
             assert!(elapsed >= Duration::from_millis(1400), "{elapsed:?}");
         }
@@ -206,7 +197,7 @@ async fn json_deadline_while_waiting_for_headers() {
     // response headers are complete.
     let server = Server::start(|_| drip(b"HTTP/1.1 200 OK\r\n", b"X-Slow: 1\r\n")).await;
     let result = json_with_deadline(
-        &HttpContext::new(),
+        &test_context(),
         &format!("{}/api/states", server.origin()),
         10.0,
         0.5,
@@ -253,7 +244,7 @@ fn deadline_passing_during_the_json_parse_fails_the_read() {
 #[tokio::test]
 async fn passed_deadline_sends_nothing() {
     let server = Server::start(|_| response("200 OK", &[], b"{}")).await;
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(10.0, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(10.0, true));
     let url = format!("{}/", server.origin());
     let passed = Deadline::at(Instant::now(), 1.0);
     let err = read_http_json(&client, &url, 100, &passed)
@@ -268,12 +259,14 @@ async fn lookup_finishing_after_the_deadline_never_reaches_the_server() {
     // test_page_probe_cancels_connection_that_completes_after_deadline: the
     // lookup outlives the deadline and the close wait; the request is gone,
     // so nothing connects once it returns.
+    let gate = Arc::new(Gate::default());
+    let _release = GateGuard(Arc::clone(&gate));
     let server = Server::start(|_| drip(b"HTTP/1.1 200 OK\r\n", b"X")).await;
     let lookup = Arc::new(StubLookup {
-        delay: Duration::from_millis(1800),
+        gate: Some(Arc::clone(&gate)),
         ..StubLookup::loopback()
     });
-    let context = HttpContext::new().with_lookup(lookup.clone());
+    let context = test_context().with_lookup(lookup.clone());
     let url = format!(
         "http://user:invented-url-marker@slow.test:{}/?key=invented-url-marker",
         server.port()
@@ -282,7 +275,7 @@ async fn lookup_finishing_after_the_deadline_never_reaches_the_server() {
     let started = Instant::now();
     let result = probe_with_deadline(&context, &url, 2.0, 0.3).await;
     let elapsed = started.elapsed();
-    assert_deadline_failure(&result, elapsed, 0.3);
+    assert_deadline_failure(&result, elapsed);
     assert!(
         elapsed >= Duration::from_millis(1300),
         "close wait: {elapsed:?}"
@@ -292,7 +285,8 @@ async fn lookup_finishing_after_the_deadline_never_reaches_the_server() {
         logs::lines(),
         ["HTTP collector worker still running after cancellation"]
     );
-    let give_up = Instant::now() + Duration::from_secs(4);
+    gate.open();
+    let give_up = Instant::now() + Duration::from_secs(30);
     while context.live_abandoned() > 0 && Instant::now() < give_up {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -308,7 +302,10 @@ async fn lookup_finishing_within_the_close_wait_is_not_abandoned() {
         delay: Duration::from_millis(600),
         ..StubLookup::loopback()
     });
-    let context = HttpContext::new().with_lookup(lookup);
+    // A close wait far beyond the lookup, so a busy machine cannot use it up.
+    let context = test_context()
+        .with_lookup(lookup)
+        .with_limits(Duration::from_secs(30), MAX_ABANDONED);
     logs::capture();
     let result = probe_with_deadline(&context, "http://slow.test:9/", 2.0, 0.2).await;
     assert_eq!(
@@ -328,7 +325,7 @@ async fn abandoned_lookups_cap_new_operations() {
         gate: Some(Arc::clone(&gate)),
         ..StubLookup::loopback()
     });
-    let context = HttpContext::new()
+    let context = test_context()
         .with_lookup(lookup.clone())
         .with_limits(Duration::from_millis(50), 2);
     let url = "https://example.invalid/";
@@ -340,10 +337,12 @@ async fn abandoned_lookups_cap_new_operations() {
         );
         assert_eq!(context.live_abandoned(), expected_live);
     }
+    lookup.wait_for_calls(2).await;
     assert_eq!(lookup.calls.load(Ordering::SeqCst), 2);
 
+    // Refused at once: this call has a minute, and does not wait for it.
     let started = Instant::now();
-    let result = probe_with_deadline(&context, url, 10.0, 0.1).await;
+    let result = probe_with_deadline(&context, url, 10.0, 60.0).await;
     let elapsed = started.elapsed();
     let err = result.expect_err("refused");
     assert_eq!(err.kind, ErrorKind::DeadlineExceeded);
@@ -352,11 +351,11 @@ async fn abandoned_lookups_cap_new_operations() {
         err.message,
         "2 earlier HTTP collectors are still running past total_timeout_seconds; not starting another"
     );
-    assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
     assert_eq!(lookup.calls.load(Ordering::SeqCst), 2, "no third lookup");
 
     gate.open();
-    let give_up = Instant::now() + Duration::from_secs(5);
+    let give_up = Instant::now() + Duration::from_secs(30);
     while context.live_abandoned() > 0 && Instant::now() < give_up {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -378,9 +377,9 @@ async fn r102_cancel_before_headers_retires_socket() {
         socket.write_all(b"HTTP/1.1 200 OK\r\n").await.unwrap();
         ready_tx.send(()).unwrap();
         let mut byte = [0];
-        tokio::time::timeout(Duration::from_millis(300), socket.read(&mut byte)).await
+        tokio::time::timeout(Duration::from_secs(10), socket.read(&mut byte)).await
     });
-    let client = HttpClient::new(&HttpContext::new(), &ClientOptions::new(30.0, true));
+    let client = HttpClient::new(&test_context(), &ClientOptions::new(30.0, true));
     let task = tokio::spawn(async move {
         let request = client
             .build_request(crate::http::client::Method::Get, &url, &[], None)
@@ -406,7 +405,7 @@ async fn r102_resolver_admission_survives_caller_cancellation() {
         gate: Some(gate.clone()),
         ..StubLookup::loopback()
     });
-    let context = HttpContext::new()
+    let context = test_context()
         .with_lookup(lookup.clone())
         .with_limits(Duration::ZERO, 2);
     let mut tasks = Vec::new();
@@ -416,6 +415,8 @@ async fn r102_resolver_admission_survives_caller_cancellation() {
             probe_with_deadline(&context, "http://slow.test:9/", 10.0, 10.0).await
         }));
     }
+    lookup.wait_for_calls(2).await;
+    // Time for a third lookup, which must not start.
     tokio::time::sleep(Duration::from_millis(100)).await;
     for task in tasks {
         task.abort();
@@ -427,7 +428,7 @@ async fn r102_resolver_admission_survives_caller_cancellation() {
         count, 2,
         "running plus queued lookups must stay within admission cap"
     );
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while context.lookup_permits.available_permits() != 2 && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

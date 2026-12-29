@@ -26,6 +26,21 @@ pub fn settings(vars: &[(&str, &str)]) -> Settings {
     .unwrap()
 }
 
+/// The bytes of an empty database with the committed Django schema, built
+/// once per test process: creating the tables commits statement by statement.
+fn empty_database() -> &'static [u8] {
+    static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    BYTES.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite3");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(SCHEMA_SQL)
+            .unwrap();
+        std::fs::read(&path).unwrap()
+    })
+}
+
 /// A temporary database migrated to the committed Django schema.
 pub struct TestDb {
     pub dir: tempfile::TempDir,
@@ -36,10 +51,7 @@ impl TestDb {
     pub fn new() -> TestDb {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db.sqlite3");
-        Connection::open(&path)
-            .unwrap()
-            .execute_batch(SCHEMA_SQL)
-            .unwrap();
+        std::fs::write(&path, empty_database()).unwrap();
         TestDb { dir, path }
     }
 

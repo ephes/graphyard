@@ -13,3 +13,15 @@ pub(crate) mod transport;
 mod urls;
 
 mod admission;
+
+/// A context as [`HttpContext::new`] builds it, with its own abandoned-lookup
+/// set. The trust store is loaded once per test process: on macOS each load
+/// reads the keychain for about 0.1 s. The agent also loads it only once.
+///
+/// [`HttpContext::new`]: super::client::HttpContext::new
+pub(crate) fn test_context() -> super::client::HttpContext {
+    static SHARED: std::sync::OnceLock<super::client::HttpContext> = std::sync::OnceLock::new();
+    let mut context = SHARED.get_or_init(super::client::HttpContext::new).clone();
+    context.abandoned = std::sync::Arc::default();
+    context
+}

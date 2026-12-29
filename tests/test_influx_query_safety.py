@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 import json
-import time
 from types import SimpleNamespace
 
 import httpx
@@ -12,6 +11,7 @@ import pytest
 from graphyard import influx
 from graphyard.models import ConditionDefinition, StatusLevel
 from graphyard.services import evaluate_conditions_once
+from influx_deadline import ExchangeDeadline
 
 
 NOW = datetime(2026, 10, 13, 12, tzinfo=UTC)
@@ -103,15 +103,18 @@ def test_finite_query_keeps_multiple_series(monkeypatch, settings, backend):
 
 
 class SQLStream(httpx.AsyncByteStream):
-    def __init__(self, chunks, delay=0):
+    def __init__(self, chunks, delay=0, deadline=None):
         self.chunks = chunks
         self.delay = delay
+        self.deadline = deadline
         self.closed = False
         self.reads = 0
 
     async def __aiter__(self):
         for chunk in self.chunks:
             self.reads += 1
+            if self.deadline:
+                self.deadline.start()
             await asyncio.sleep(self.delay)
             yield chunk
 
@@ -119,11 +122,15 @@ class SQLStream(httpx.AsyncByteStream):
         self.closed = True
 
 
-def install_stream(monkeypatch, stream, *, status=200, encoding=None, header_delay=0):
+def install_stream(
+    monkeypatch, stream, *, status=200, encoding=None, header_deadline=None
+):
     real_client = httpx.AsyncClient
 
     async def handle(request):
-        await asyncio.sleep(header_delay)
+        if header_deadline:
+            header_deadline.start()
+            await asyncio.sleep(10)
         return httpx.Response(
             status,
             stream=stream,
@@ -169,36 +176,40 @@ def test_sql_compressed_response_refused_before_decoding(monkeypatch):
     assert stream.reads == 0
 
 
-@pytest.mark.parametrize("delay", [0.04, 1.0])
+@pytest.mark.parametrize("delay", [0.02, 10.0])
 def test_sql_deadline_cancels_drip_or_blocked_read(monkeypatch, delay):
-    monkeypatch.setattr(influx, "SQL_QUERY_TOTAL_TIMEOUT_SECONDS", 0.25)
+    monkeypatch.setattr(influx, "SQL_QUERY_TOTAL_TIMEOUT_SECONDS", 20)
+    deadline = ExchangeDeadline(monkeypatch)
     stream = install_stream(
-        monkeypatch, SQLStream([b"[", *([b" "] * 100), b"]"], delay=delay)
+        monkeypatch,
+        SQLStream([b"[", *([b" "] * 100), b"]"], delay=delay, deadline=deadline),
     )
-    started = time.monotonic()
     with pytest.raises(influx.InfluxConfigurationError, match="total deadline"):
         query_sql()
-    assert time.monotonic() - started < 3.0
+    assert deadline.delays == [20]
     assert stream.closed
     assert stream.reads < 102
 
 
 def test_sql_deadline_includes_headers(monkeypatch):
-    monkeypatch.setattr(influx, "SQL_QUERY_TOTAL_TIMEOUT_SECONDS", 0.25)
-    install_stream(monkeypatch, SQLStream([b"[]"]), header_delay=1)
-    started = time.monotonic()
+    monkeypatch.setattr(influx, "SQL_QUERY_TOTAL_TIMEOUT_SECONDS", 20)
+    deadline = ExchangeDeadline(monkeypatch)
+    stream = SQLStream([b"[]"])
+    install_stream(monkeypatch, stream, header_deadline=deadline)
     with pytest.raises(influx.InfluxConfigurationError, match="total deadline"):
         query_sql()
-    assert time.monotonic() - started < 3.0
+    assert deadline.delays == [20]
+    assert stream.reads == 0
 
 
 def test_sql_decode_deadline_closes_response(monkeypatch):
-    monkeypatch.setattr(influx, "SQL_QUERY_TOTAL_TIMEOUT_SECONDS", 0.25)
     stream = install_stream(monkeypatch, SQLStream([b"[]"]))
     real_loads = json.loads
+    clock = [100.0]
+    monkeypatch.setattr(influx.time, "monotonic", lambda: clock[0])
 
     def slow_loads(body):
-        time.sleep(0.3)
+        clock[0] += influx.SQL_QUERY_TOTAL_TIMEOUT_SECONDS
         return real_loads(body)
 
     monkeypatch.setattr(influx.json, "loads", slow_loads)

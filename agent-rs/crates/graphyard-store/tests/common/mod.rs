@@ -40,6 +40,21 @@ pub fn load(text: &str) -> Value {
     serde_json::from_str(text).expect("fixture file is valid JSON")
 }
 
+/// The bytes of an empty database with the committed Django schema, built
+/// once per test process: creating the tables commits statement by statement.
+fn empty_database() -> &'static [u8] {
+    static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    BYTES.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite3");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(SCHEMA_SQL)
+            .unwrap();
+        std::fs::read(&path).unwrap()
+    })
+}
+
 /// A temporary database migrated to the committed Django schema.
 pub struct TestDb {
     _dir: tempfile::TempDir,
@@ -48,7 +63,10 @@ pub struct TestDb {
 
 impl TestDb {
     pub fn new() -> TestDb {
-        TestDb::with_schema(SCHEMA_SQL)
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite3");
+        std::fs::write(&path, empty_database()).unwrap();
+        TestDb { _dir: dir, path }
     }
 
     pub fn with_schema(schema: &str) -> TestDb {

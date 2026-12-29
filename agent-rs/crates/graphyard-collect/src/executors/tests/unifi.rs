@@ -15,9 +15,10 @@ use crate::executors::unifi::{
     find_device, login_body, login_response_ok, resolve_interface_stats, response_error,
     response_summary,
 };
+use crate::http::Lookup;
 use crate::http::tests::server::{Server, StubLookup, response};
+use crate::http::tests::test_context;
 use crate::http::tests::transport::tls_material;
-use crate::http::{HttpContext, Lookup};
 
 const FIXTURE: &str = include_str!("../../../../../fixtures/unifi.json");
 
@@ -187,7 +188,7 @@ async fn self_signed_controller_with_verify_tls_false() {
     )
     .await;
     let lookup: Arc<dyn Lookup> = Arc::new(StubLookup::loopback());
-    let context = HttpContext::new().with_lookup(lookup);
+    let context = test_context().with_lookup(lookup);
     let config = |verify: bool| {
         json!({
             "base_url": format!("https://unifi.test:{}", server.port()),
@@ -227,7 +228,7 @@ async fn transport_failures_are_critical() {
         "subject_id": "usw",
     });
     let sink = RecordingSink::default();
-    let outcome = execute_unifi_device_traffic(&HttpContext::new(), &sink, "unifi", &config)
+    let outcome = execute_unifi_device_traffic(&test_context(), &sink, "unifi", &config)
         .await
         .expect("outcome");
     assert_eq!(outcome.status, StatusLevel::Critical);
@@ -267,7 +268,7 @@ async fn credentials_never_reach_foreign_redirect_receivers() {
                 }
                 let sink = RecordingSink::default();
                 let outcome =
-                    execute_unifi_device_traffic(&HttpContext::new(), &sink, "synthetic", &config)
+                    execute_unifi_device_traffic(&test_context(), &sink, "synthetic", &config)
                         .await
                         .unwrap();
                 assert_eq!(outcome.status, StatusLevel::Critical);
@@ -306,10 +307,9 @@ async fn all_unifi_response_bodies_share_one_budget() {
         let mut config = synthetic_config(&controller);
         config["max_body_bytes"] = json!(128);
         let sink = RecordingSink::default();
-        let outcome =
-            execute_unifi_device_traffic(&HttpContext::new(), &sink, "synthetic", &config)
-                .await
-                .unwrap();
+        let outcome = execute_unifi_device_traffic(&test_context(), &sink, "synthetic", &config)
+            .await
+            .unwrap();
         assert_eq!(outcome.status, StatusLevel::Critical, "{stage}");
         assert!(
             outcome.message.contains("_PageProbeLimitExceeded"),
@@ -334,7 +334,7 @@ async fn continuously_arriving_unifi_body_hits_collection_deadline() {
     config["total_timeout_seconds"] = json!(0.05);
     let sink = RecordingSink::default();
     let start = Instant::now();
-    let outcome = execute_unifi_device_traffic(&HttpContext::new(), &sink, "synthetic", &config)
+    let outcome = execute_unifi_device_traffic(&test_context(), &sink, "synthetic", &config)
         .await
         .unwrap();
     assert!(start.elapsed() < Duration::from_secs(2));
@@ -352,7 +352,7 @@ async fn unsolicited_compression_is_rejected_before_decoding() {
             .await;
     let sink = RecordingSink::default();
     let outcome = execute_unifi_device_traffic(
-        &HttpContext::new(),
+        &test_context(),
         &sink,
         "synthetic",
         &synthetic_config(&controller),
@@ -397,7 +397,7 @@ async fn ambiguous_and_expanded_evidence_never_reaches_sink() {
         .await;
         let sink = RecordingSink::default();
         let outcome = execute_unifi_device_traffic(
-            &HttpContext::new(),
+            &test_context(),
             &sink,
             "synthetic",
             &synthetic_config(&controller),

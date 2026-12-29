@@ -522,7 +522,7 @@ runpy.run_path(script, run_name="__main__")
             *args,
         ],
         check=False,
-        timeout=10,
+        timeout=60,
     )
     assert result.returncode == -signal.SIGKILL
     assert archive.is_file()

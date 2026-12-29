@@ -272,7 +272,9 @@ class _Servers:
     def __enter__(self) -> _Servers:
         self.raw = _Raw()
         self.recorder = ThreadingHTTPServer(("127.0.0.1", 0), _Recorder)
-        threading.Thread(target=self.recorder.serve_forever, daemon=True).start()
+        threading.Thread(
+            target=self.recorder.serve_forever, args=(0.01,), daemon=True
+        ).start()
         self.stall = socket.socket()
         self.stall.bind(("127.0.0.1", 0))
         self.stall.listen(8)

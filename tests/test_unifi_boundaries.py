@@ -115,20 +115,26 @@ def test_whole_collection_body_budget(monkeypatch, stage):
     write.assert_not_called()
 
 
-def test_collection_deadline_includes_fallback(monkeypatch):
-    import time
+@pytest.fixture
+def clock(monkeypatch):
+    """The deadline clock; only the fake controller advances it."""
+    now = [100.0]
+    monkeypatch.setattr(services.time, "monotonic", lambda: now[0])
+    return now
 
+
+def test_collection_deadline_includes_fallback(monkeypatch, clock):
     seen = []
 
     def handler(request):
         seen.append(request.url.path)
-        time.sleep(0.04)
+        clock[0] += 4
         if request.url.path == "/api/login":
             return httpx.Response(404, json={})
         return httpx.Response(200, json={"data": []})
 
     outcome, write = run(
-        monkeypatch, handler, auth_mode="auto", total_timeout_seconds=0.06
+        monkeypatch, handler, auth_mode="auto", total_timeout_seconds=6
     )
     assert outcome[0] == "critical"
     assert "_PageProbeDeadlineExceeded" in outcome[3]
@@ -151,20 +157,18 @@ def test_unsolicited_compression_is_refused_before_decode(monkeypatch):
     write.assert_not_called()
 
 
-def test_collection_deadline_also_covers_device_read(monkeypatch):
-    import time
-
+def test_collection_deadline_also_covers_device_read(monkeypatch, clock):
     seen = []
 
     def handler(request):
         seen.append(request.url.path)
-        time.sleep(0.04 if request.method == "GET" else 0.01)
+        clock[0] += 4 if request.method == "GET" else 1
         return httpx.Response(
             404 if request.url.path == "/api/login" else 200, json={"data": []}
         )
 
     outcome, write = run(
-        monkeypatch, handler, auth_mode="auto", total_timeout_seconds=0.05
+        monkeypatch, handler, auth_mode="auto", total_timeout_seconds=5
     )
     assert outcome[0] == "critical"
     assert "_PageProbeDeadlineExceeded" in outcome[3]

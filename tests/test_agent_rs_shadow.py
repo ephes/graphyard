@@ -1266,7 +1266,7 @@ if mode == 'descendant':
 if mode == 'flood':
     while True:
         os.write(1, b'private-helper-output' * 1000)
-time.sleep(30)
+time.sleep(600)
 """
     )
     helper.chmod(0o755)
@@ -1288,7 +1288,8 @@ assert sample == {{'error': 'unit probe unavailable'}}
         start_new_session=True,
     )
     try:
-        _, stderr = process.communicate(timeout=3)
+        # Includes interpreter start-up, so generous; the helper lasts far longer.
+        _, stderr = process.communicate(timeout=60)
         assert process.returncode == 0, stderr.decode()
     finally:
         try:
@@ -1367,10 +1368,10 @@ p.main(['--source', {str(source)!r}, '--shadow-dir', {str(shadow)!r}, '--disable
         [sys.executable, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
     try:
-        assert select.select([child.stdout], [], [], 5)[0]
+        assert select.select([child.stdout], [], [], 60)[0]
         assert child.stdout.readline() == b"paused\n"
         child.kill()
-        child.wait(timeout=3)
+        child.wait(timeout=60)
     finally:
         if child.poll() is None:
             child.kill()
@@ -1386,7 +1387,7 @@ p.main(['--source', {str(source)!r}, '--shadow-dir', {str(shadow)!r}, '--disable
             str(shadow),
         ],
         capture_output=True,
-        timeout=5,
+        timeout=60,
     )
     assert again.returncode == 1
     assert b"incomplete preparation" in again.stderr

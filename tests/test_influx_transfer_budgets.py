@@ -6,12 +6,12 @@ from datetime import UTC, datetime, timedelta
 import gzip
 import json
 import ssl
-import time
 
 import httpx
 import pytest
 
 from graphyard import influx
+from influx_deadline import ExchangeDeadline
 
 
 REAL_CLIENT = httpx.AsyncClient
@@ -25,15 +25,18 @@ CSV = (
 
 
 class Stream(httpx.AsyncByteStream):
-    def __init__(self, chunks, delay=0):
+    def __init__(self, chunks, delay=0, deadline=None):
         self.chunks = chunks
         self.delay = delay
+        self.deadline = deadline
         self.reads = 0
         self.closed = False
 
     async def __aiter__(self):
         for chunk in self.chunks:
             self.reads += 1
+            if self.deadline:
+                self.deadline.start()
             await asyncio.sleep(self.delay)
             yield chunk
 
@@ -50,13 +53,16 @@ def config(settings):
     settings.INFLUX_API_MODE = "v2"
 
 
-def install(monkeypatch, stream, status=200, encoding=None, header_delay=0):
+def install(monkeypatch, stream, status=200, encoding=None, header_deadline=None):
     requests = []
     real_client = REAL_CLIENT
 
     async def handle(request):
         requests.append(request)
-        await asyncio.sleep(header_delay)
+        if header_deadline:
+            header_deadline.start()
+            await asyncio.sleep(10)
+            requests.append("headers sent")
         return httpx.Response(
             status,
             stream=stream,
@@ -140,14 +146,17 @@ def test_whole_exchange_deadline(monkeypatch, write, status, headers):
     monkeypatch.setattr(
         influx,
         "WRITE_TOTAL_TIMEOUT_SECONDS" if write else "FLUX_QUERY_TOTAL_TIMEOUT_SECONDS",
-        0.1,
+        20,
     )
-    stream = Stream([b"x"] * 100, delay=0.02)
-    requests = install(monkeypatch, stream, status, header_delay=1 if headers else 0)
-    started = time.monotonic()
+    deadline = ExchangeDeadline(monkeypatch)
+    stream = Stream([b"x"] * 100, delay=0.02, deadline=deadline)
+    requests = install(
+        monkeypatch, stream, status, header_deadline=deadline if headers else None
+    )
     with pytest.raises(influx.InfluxTransferError, match="total deadline"):
         call(write)
-    assert time.monotonic() - started < 2
+    assert deadline.delays == [20]
+    # One request, cancelled before its headers or its body were complete.
     assert len(requests) == 1
     if not headers:
         assert stream.closed and stream.reads < 100

@@ -285,7 +285,9 @@ fn json_loads_refuses_keys_that_spell_the_raw_value_token() {
 /// document with escapes or a private token, and the bounded decoder.
 #[test]
 fn json_loads_rejects_hostile_nesting_without_overflow() {
-    const LEVELS: usize = 200_000;
+    // 512 KiB of stack for 50,000 levels: about ten bytes per level, so any
+    // recursion over the levels overflows.
+    const LEVELS: usize = 50_000;
     let documents = [
         format!("{}1{}", "[".repeat(LEVELS), "]".repeat(LEVELS)),
         "[".repeat(LEVELS),
@@ -298,7 +300,7 @@ fn json_loads_rejects_hostile_nesting_without_overflow() {
         ),
     ];
     std::thread::Builder::new()
-        .stack_size(2 * 1024 * 1024)
+        .stack_size(512 * 1024)
         .spawn(move || {
             for text in &documents {
                 let head = &text[..24];

@@ -6,7 +6,7 @@ import pytest
 
 from graphyard.models import MetricCollectionSpec, MetricCollectionSpecType, StatusLevel
 from graphyard.services import run_metric_collection_specs_once
-from test_page_probe_deadline import _dripping_server
+from test_page_probe_deadline import _dripping_server, _WorkerWaits
 
 
 def create_spec(url, **config):
@@ -60,29 +60,30 @@ def test_streaming_json_byte_budget(monkeypatch, oversize, compressed):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    "config",
+    "config,deadline",
     [
-        {"request_timeout_seconds": 1, "total_timeout_seconds": 0.4},
-        {"request_timeout_seconds": 0.5},
+        ({"request_timeout_seconds": 30, "total_timeout_seconds": 0.4}, 0.4),
+        ({"request_timeout_seconds": 0.5}, 1.5),
     ],
 )
-def test_dripping_json_total_deadline(monkeypatch, config):
+def test_dripping_json_total_deadline(monkeypatch, config, deadline):
     captured = []
     monkeypatch.setattr(
         "graphyard.services.influx.write_points",
         lambda points: captured.extend(points) or len(points),
     )
+    waits = _WorkerWaits(monkeypatch)
     with _dripping_server(
         prefix=b'HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{"value":', drip=b" "
-    ) as url:
-        spec = create_spec(url, **config)
+    ) as server:
+        spec = create_spec(server.url, **config)
         started = time.monotonic()
         result = run_metric_collection_specs_once()
         elapsed = time.monotonic() - started
+        assert not server.gave_up.is_set()
     spec.refresh_from_db()
-    assert elapsed < 3
-    if "total_timeout_seconds" not in config:
-        assert elapsed >= 1.4
+    assert elapsed >= deadline - 0.1
+    waits.assert_bounded_by(deadline)
     assert result.failed == 1
     assert not captured
     assert "_PageProbeDeadlineExceeded" in spec.last_error
