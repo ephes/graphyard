@@ -26,7 +26,12 @@ from .auth import (
 from .database import read_snapshot
 from .health_auto_export import HEARTBEAT_NAME as HEALTH_EXPORT_HEARTBEAT
 from .influx import InfluxConfigurationError, MetricPoint, check_health as influx_health
-from .influx import normalize_metric_point, parse_finite_float, write_points
+from .influx import (
+    has_control_characters,
+    normalize_metric_point,
+    parse_finite_float,
+    write_points,
+)
 from .models import (
     ConditionDefinition,
     HostRegistry,
@@ -311,9 +316,7 @@ def _parse_metrics_payload(payload: object) -> list[MetricPoint]:
                 raise _parse_error(
                     f"Metric at index {idx} has overlong {name} (max {limit} characters)"
                 )
-            if isinstance(dimension, str) and any(
-                ord(c) < 32 or 127 <= ord(c) <= 159 for c in dimension
-            ):
+            if isinstance(dimension, str) and has_control_characters(dimension):
                 reason = "metric identity contains unsupported control characters"
                 logger.warning(
                     "Rejected metric payload at index=%s metric=%r: %r",

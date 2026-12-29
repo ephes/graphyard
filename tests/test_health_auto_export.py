@@ -270,7 +270,7 @@ def test_write_timeout_override_replaces_configured_timeout(settings, monkeypatc
     seen = []
 
     class Client:
-        def __init__(self, *, timeout, trust_env):
+        def __init__(self, *, timeout, **kwargs):
             seen.append(timeout)
             raise RuntimeError("stop before network")
 

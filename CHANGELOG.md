@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `POST /v1/metrics` needs about half the CPU time (local measurement: 50 values
+  8.9 to 5.0 ms, 500 values 30 to 17 ms). Each value is checked and normalized
+  once instead of three times, and InfluxDB requests share one TLS context
+  instead of loading the CA bundle every time. A changed CA bundle takes effect
+  after a restart.
+
 - `GET /v1/health` reports when the health export receiver last stored an export:
   `components.health_export` with `last_success` and `age_seconds`, nothing else.
   An external check can now notice that nothing arrives any more. The overall

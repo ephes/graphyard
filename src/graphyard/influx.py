@@ -4,6 +4,7 @@ import asyncio
 import csv
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import cache
 import json
 from io import BytesIO, StringIO
 import logging
@@ -56,6 +57,7 @@ _AUTO_TIMESTAMP_MAX = datetime(2262, 4, 11, 23, 39, 59, 999999, tzinfo=UTC)
 
 _SUBJECT_ID_PATTERN = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
 _DIMENSION_VALUE_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _QUERY_SELECTION_MISMATCH = "InfluxDB query result does not match selection"
 _RESERVED_TAG_KEYS = {
     "metric",
@@ -86,6 +88,10 @@ class MetricPoint:
     host: str | None = None
     service: str | None = None
     tags: dict[str, str] | None = None
+
+
+class NormalizedMetricPoint(MetricPoint):
+    """Checked and folded by ``normalize_metric_point``, which returns it as is."""
 
 
 @dataclass(frozen=True)
@@ -185,6 +191,10 @@ def _validate_point_dimensions(item: MetricPoint) -> None:
             raise ValueError("overlong tag key or value (max 256 characters)")
 
 
+def has_control_characters(text: str) -> bool:
+    return _CONTROL_CHARACTERS.search(text) is not None
+
+
 def _validate_point_text(item: MetricPoint) -> None:
     # Check raw identities before stripping/folding or cloning tags.
     for name in (
@@ -200,16 +210,17 @@ def _validate_point_text(item: MetricPoint) -> None:
         "service",
     ):
         value = getattr(item, name)
-        if value is not None and any(
-            ord(c) < 32 or 127 <= ord(c) <= 159 for c in str(value)
-        ):
+        if value is not None and has_control_characters(str(value)):
             raise ValueError("metric identity contains unsupported control characters")
     for key, value in (item.tags or {}).items():
-        if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in str(key) + str(value)):
+        if has_control_characters(str(key)) or has_control_characters(str(value)):
             raise ValueError("metric identity contains unsupported control characters")
 
 
-def normalize_metric_point(item: MetricPoint) -> MetricPoint:
+def normalize_metric_point(item: MetricPoint) -> NormalizedMetricPoint:
+    if isinstance(item, NormalizedMetricPoint):
+        # Ingest, InfluxDB write and registry each need normalized points.
+        return item
     _validate_point_dimensions(item)
     _validate_point_text(item)
     metric_name = str(item.metric).strip()
@@ -275,7 +286,7 @@ def normalize_metric_point(item: MetricPoint) -> MetricPoint:
     if not math.isfinite(value):
         raise ValueError(f"metric value must be finite, got {item.value!r}")
 
-    return MetricPoint(
+    return NormalizedMetricPoint(
         ts=_ensure_utc(item.ts),
         metric=metric_name,
         value=value,
@@ -322,6 +333,12 @@ WRITE_TOTAL_TIMEOUT_SECONDS = 30.0
 ERROR_DIAGNOSTIC_BYTES = 1024
 
 
+@cache
+def _tls_context() -> ssl.SSLContext:
+    """Loading the CA bundle for every request would cost milliseconds each."""
+    return httpx.create_ssl_context(trust_env=False)
+
+
 async def _v2_exchange(
     path: str,
     params: dict[str, str],
@@ -356,6 +373,7 @@ async def _v2_exchange(
             async with httpx.AsyncClient(
                 timeout=operation_timeout,
                 trust_env=False,
+                verify=_tls_context(),
             ) as client:
                 client.headers.clear()
                 async with client.stream(

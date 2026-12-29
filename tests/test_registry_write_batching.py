@@ -130,6 +130,27 @@ def test_fifty_point_batch_writes_each_registry_row_once(client, registry_sql, b
     assert len(registry_sql) == (4 if binding else 3)
 
 
+def test_ingest_checks_and_folds_each_point_once(client, monkeypatch):
+    make_token("")
+    checked = []
+    real_check = services.influx._validate_point_text
+    monkeypatch.setattr(
+        services.influx,
+        "_validate_point_text",
+        lambda item: checked.append(item.metric) or real_check(item),
+    )
+    # The real writer and registry, only the transport is replaced.
+    monkeypatch.setattr("graphyard.views.write_points", services.influx.write_points)
+    lines = []
+    monkeypatch.setattr(services.influx, "_write_batch", lines.extend)
+
+    payload = batch(5)
+    assert post(client, payload).status_code == 202
+    assert len(lines) == 5
+    assert len(checked) == 5
+    assert SubjectRegistry.objects.exists()
+
+
 @pytest.mark.parametrize("binding", ["edge", None])
 def test_stale_last_seen_refresh_is_one_update_per_table(client, registry_sql, binding):
     make_token(binding)

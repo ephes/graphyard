@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 import gzip
 import json
+import ssl
 import time
 
 import httpx
@@ -87,6 +88,22 @@ def call(write):
             ]
         )
     return influx.query_range("m", NOW, NOW + timedelta(seconds=1))
+
+
+def test_requests_share_one_tls_context(monkeypatch):
+    # Loading the CA bundle took a third of the time of a small ingest request.
+    contexts = []
+    install(monkeypatch, Stream([]), status=204)
+    client = influx.httpx.AsyncClient
+    monkeypatch.setattr(
+        influx.httpx,
+        "AsyncClient",
+        lambda **kw: contexts.append(kw.get("verify")) or client(**kw),
+    )
+    assert call(True) == call(True) == 1
+    first, second = contexts
+    assert isinstance(first, ssl.SSLContext) and first is second
+    assert first.verify_mode is ssl.CERT_REQUIRED and first.check_hostname
 
 
 @pytest.mark.parametrize("write", [False, True])
