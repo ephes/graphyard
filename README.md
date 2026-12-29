@@ -70,6 +70,7 @@ workout ingestion and iPhone setup.
 
 - `POST /v1/metrics` authenticated ingest (bearer token)
   - accepts JSON array payloads, object-with-`metrics` arrays, and NDJSON batches
+    of one or more metrics
   - rejects duplicate object keys at every nesting level and integers beyond the
     Python decoder limit with bounded HTTP 400 parse errors, before sink or token
     usage/registry writes. Duplicate diagnostics give the object member position,

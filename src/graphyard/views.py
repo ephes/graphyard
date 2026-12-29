@@ -195,7 +195,15 @@ def _decode_metrics_ingest_body(body: bytes) -> object:
             total_metrics=0,
         ) from decode_err
     try:
-        return _load_metrics_json(decoded)
+        payload = _load_metrics_json(decoded)
+        if (
+            isinstance(payload, dict)
+            and "metric" in payload
+            and "metrics" not in payload
+        ):
+            # A newline-delimited batch that holds a single metric.
+            return [payload]
+        return payload
     except (json.JSONDecodeError, MetricsPayloadValidationError) as json_err:
         # Vector batched payloads may be sent as newline-delimited JSON objects.
         lines = [line.strip() for line in decoded.splitlines() if line.strip()]

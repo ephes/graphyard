@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `POST /v1/metrics` accepts a newline-delimited batch that holds a single
+  metric. Before, it answered 400, and a sender that does not retry a 400 lost
+  the value. Arrays (what Vector sends by default) were never affected.
+
 - `POST /v1/metrics` needs about half the CPU time (local measurement: 50 values
   8.9 to 5.0 ms, 500 values 30 to 17 ms). Each value is checked and normalized
   once instead of three times, and InfluxDB requests share one TLS context

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -163,6 +164,34 @@ def test_metrics_endpoint_accepts_vector_batched_list_payload(client, monkeypatc
         "host.memory_available_bytes",
         "host.filesystem_used_ratio",
     ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("ending", ["", "\n"])
+def test_metrics_endpoint_accepts_ndjson_batch_of_one(client, monkeypatch, ending):
+    token = IngestToken(name="default", enabled=True)
+    token.set_token("secret-token")
+    token.save()
+    written = []
+    monkeypatch.setattr(
+        "graphyard.views.write_points", lambda points: written.extend(points) or 1
+    )
+    point = {
+        "ts": "2026-03-04T12:00:00Z",
+        "host": "macmini",
+        "metric": "cpu.usage",
+        "value": 0.42,
+    }
+
+    response = client.post(
+        reverse("graphyard:metrics_ingest"),
+        data=json.dumps(point) + ending,
+        content_type="application/x-ndjson",
+        HTTP_AUTHORIZATION="Bearer secret-token",
+    )
+
+    assert response.status_code == 202, response.content
+    assert [item.metric for item in written] == ["cpu.usage"]
 
 
 @pytest.mark.django_db
