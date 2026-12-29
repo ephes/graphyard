@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Service
+
+Not part of the agent archive; the service is deployed from `main`. No migration.
+
+- `GET /v1/health` and the start page keep showing a failing collector until it
+  succeeds or is disabled. Before, `metric_collectors` covered only the collectors
+  of the latest sweep: with a working 60-second collector next to it, a broken
+  300-second collector showed `warning` for one minute in five and `ok` in between,
+  so a check could miss it every time. `critical` means that every collector of
+  the latest sweep, or the last run of every collector, failed. A collector that has never run does not count. After login the message
+  names the collectors concerned.
+
+- An empty batch to `POST /v1/metrics` no longer counts as a successful ingest. It
+  is still answered with 202 and `"ingested": 0`, but it leaves the
+  `metric_ingest` heartbeat alone. Before, it could turn a failed write back to `ok`
+  without a single value stored.
+
 ## agent-rs-v0.4.7 — 2026-12-29
 
 Rust agent release 0.4.7 (`agent-rs/`), to be built and published locally by

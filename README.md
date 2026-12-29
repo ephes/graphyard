@@ -12,7 +12,7 @@ warning, then the rest, each by name), capped at 200 rows with "Showing N of M".
 Each row shows status, last value, the age of the last evaluation, the message
 and a link to `/v1/conditions/<id>`. When the condition evaluator heartbeat is
 warning or critical, a banner marks every condition status as possibly stale.
-The page reads hosts, services, conditions and heartbeats in one database
+The page reads hosts, services, conditions, heartbeats and collector results in one database
 snapshot, like `/v1/health`; on SQLite the configured `BEGIN IMMEDIATE`
 briefly reserves the writer for those reads, so the page waits for a running
 ingest commit. The JSON APIs are unchanged.
@@ -564,6 +564,11 @@ was saved before validation existed, it gets `last_status=critical` with the
 error category in `last_error`. Its `next_run_time` still advances and the remaining specs
 keep running. The run is reflected in the `metric_collectors` heartbeat on
 `/v1/health`: `warning` when some specs failed, `critical` only when all did.
+The heartbeat covers only the specs of the latest sweep. `/v1/health` and the start page
+therefore also count the last result of every enabled spec by the same rule: a spec that runs
+every five minutes and fails stays visible until it succeeds or is disabled, not just
+in the minute it ran. A spec that has never run does not count. After login the
+message names up to five such specs.
 The Python heartbeat counts every accepted result and includes the first five
 eligible diagnostics in scan order. Critical results always qualify, and
 warnings qualify when they have an error message.
@@ -990,6 +995,9 @@ Metric values must be finite numbers: `NaN`, `Infinity`, `-Infinity` (as JSON li
 such as `"nan"`/`"inf"`) are rejected as invalid values, since InfluxDB cannot store them. Collection
 specs skip such values like other non-numeric readings, and they are never counted as ingested nor
 mark a subject as seen.
+An empty batch (`[]` or `{"metrics": []}`) gets `202` with `"ingested": 0` and leaves the
+`metric_ingest` heartbeat as it is: only a request that wrote at least one point counts as a
+successful ingest.
 
 Security note: metric collection `config` values are stored in SQLite and may contain secrets
 (for example `access_token`, `bearer_token`, `basic_password`). Django admin masks known secret
@@ -1280,8 +1288,10 @@ roll back the transaction and decide whether to retry.
 Health resolves the lazy session login first, outside the snapshot (Django may write
 the session while resolving it, which a read-only PostgreSQL transaction refuses), and
 then materializes heartbeats and condition counts in one short database snapshot.
-One query fetches the three pipeline heartbeats and the one of the health export, and one aggregate query fetches all
-condition counts. Session lookup failures and snapshot read failures both count as
+One query fetches the three pipeline heartbeats and the one of the health export, one the
+last result of every enabled collector, and one aggregate query fetches all
+condition counts. The `metric_collectors` status is the worst of its heartbeat, the
+heartbeat's age and those last results. Session lookup failures and snapshot read failures both count as
 failed database evidence. SQLite's
 configured `BEGIN IMMEDIATE` briefly reserves the writer (WAL/deferred readers use
 their read snapshot); PostgreSQL uses an outer repeatable-read, read-only

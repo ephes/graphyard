@@ -201,9 +201,10 @@ def test_index_query_count_is_fixed(operator_client):
         )
 
     assert _index_query_count(operator_client) == baseline
-    # session + user, then hosts, services, condition counts, conditions and
-    # heartbeats inside the read snapshot (plus its savepoint pair in tests).
-    assert baseline == 9
+    # session + user, then hosts, services, condition counts, conditions,
+    # heartbeats and collector results inside the read snapshot (plus its
+    # savepoint pair in tests).
+    assert baseline == 10
 
 
 @pytest.mark.django_db

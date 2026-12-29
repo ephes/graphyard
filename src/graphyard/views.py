@@ -36,6 +36,7 @@ from .models import (
     ConditionDefinition,
     HostRegistry,
     IngestToken,
+    MetricCollectionSpec,
     PipelineHeartbeat,
     ServiceRegistry,
     StatusLevel,
@@ -720,6 +721,11 @@ def metrics_ingest(request: HttpRequest) -> JsonResponse:
         )
         return _json_error("Failed to persist metrics", status=503)
 
+    if not written:
+        # Nothing reached InfluxDB (an empty batch, for example), so this
+        # request says nothing about whether writes work.
+        return JsonResponse({"status": "accepted", "ingested": 0}, status=202)
+
     bookkeeping_degraded = False
     try:
         if not token.bound_subject_id:
@@ -882,6 +888,51 @@ def _heartbeat_component(
     }
 
 
+MAX_NAMED_COLLECTORS = 5
+
+
+def _collector_results() -> list[tuple[str, str]]:
+    """Name and last status of every enabled collector that has run."""
+    return list(
+        MetricCollectionSpec.objects.filter(enabled=True, last_run_at__isnull=False)
+        .order_by("name")
+        .values_list("name", "last_status")
+    )
+
+
+def _with_collector_results(
+    component: dict[str, object], results: list[tuple[str, str]]
+) -> dict[str, object]:
+    """Add the last result of every collector to the heartbeat component.
+
+    The heartbeat covers only the collectors of the latest sweep. One with a
+    longer interval would drop out of the status between its runs.
+    """
+    failing = [name for name, status in results if status != StatusLevel.OK]
+    if not failing:
+        return component
+    all_critical = all(status == StatusLevel.CRITICAL for _, status in results)
+    names = ", ".join(failing[:MAX_NAMED_COLLECTORS])
+    if len(failing) > MAX_NAMED_COLLECTORS:
+        names += ", ..."
+    summary = (
+        f"{len(failing)} of {len(results)} collectors not ok in their last run: {names}"
+    )
+    return {
+        **component,
+        "status": max(
+            (
+                str(component["status"]),
+                StatusLevel.CRITICAL if all_critical else StatusLevel.WARNING,
+            ),
+            key=_component_status_rank,
+        ),
+        "message": "; ".join(
+            text for text in (str(component["message"]), summary) if text
+        ),
+    }
+
+
 def _public_health_components(
     database_component: dict[str, object],
     influx_component: dict[str, object],
@@ -939,6 +990,9 @@ def health(request: HttpRequest) -> JsonResponse:
                 name: _heartbeat_component(heartbeats.get(name), now)
                 for name in pipeline_names
             }
+            pipelines["metric_collectors"] = _with_collector_results(
+                pipelines["metric_collectors"], _collector_results()
+            )
             conditions = ConditionDefinition.objects.filter(enabled=True).aggregate(
                 total=Count("pk"),
                 **{
@@ -1083,6 +1137,7 @@ def host_service_index(request: HttpRequest) -> HttpResponse:
             heartbeat.name: heartbeat
             for heartbeat in PipelineHeartbeat.objects.filter(name__in=PIPELINE_NAMES)
         }
+        collector_results = _collector_results()
 
     # Take the clock after the snapshot: an evaluation committed while the
     # request waited for the snapshot must not look like it is in the future.
@@ -1090,6 +1145,8 @@ def host_service_index(request: HttpRequest) -> HttpResponse:
     pipelines = []
     for name in PIPELINE_NAMES:
         component = _heartbeat_component(heartbeats.get(name), now)
+        if name == "metric_collectors":
+            component = _with_collector_results(component, collector_results)
         age_seconds = component["age_seconds"]
         pipelines.append(
             {
