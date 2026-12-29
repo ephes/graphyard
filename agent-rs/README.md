@@ -3,9 +3,9 @@
 A Rust port of the graphyard agent (`manage.py start_agent`, run by
 `graphyard-agent.service`). The contract is [`PLAN.md`](PLAN.md); the Python
 agent in `src/graphyard` stays the reference implementation and the rollback
-target. Nothing runs this code in production yet: the deployment selects it
-only through a systemd drop-in that later slices add (PLAN.md 8.3), and
-deploys ship `agent-rs/` only as a release archive.
+target. It has been the production agent on macmini since 2026-10-23: the
+deployment installs a release archive and selects it through a systemd drop-in
+(PLAN.md 8.3).
 
 Status: slices S1 (scaffold), S2, S3a, S3b, S4a, S5, S6, S7a, S7b, S8, S9a, S9b, S10a, S10b (first release `agent-rs-v0.1.0`, see
 [Published releases](#published-releases)) and S15a (the `evaluate-conditions`
@@ -225,7 +225,8 @@ agent-rs/
     shadow_record.py    shadow run: samples both databases and units (stdlib only)
     shadow_compare.py   shadow run: report against production (stdlib only)
   scripts/
-    release_checks.py   release workflow checks (version, GLIBC floor, smoke, pack)
+    local_release.py    build and publish a release locally (`just rs-release`)
+    release_checks.py   release checks (version, GLIBC floor, smoke, pack)
 ```
 
 ## Requirements

@@ -38,8 +38,8 @@ atomically or returns a retry/conflict error without printing a credential.
 Migration `0013_inventory_single_enabled_credential` first checks existing enabled
 credentials. If it reports duplicate inventory host IDs, stop and explicitly revoke
 the unwanted rows before rerunning migrations. It leaves every credential unchanged
-on failure and never prints a digest or secret. Migration 0013 is also the new
-Rust agent's conservative minimum schema floor: an unresolved duplicate preflight
+on failure and never prints a digest or secret. The Rust agent requires migration
+0015, which comes after 0013: an unresolved duplicate preflight
 therefore blocks that agent's startup even though inventory is not an agent table.
 Resolve the duplicate rows and complete migrations before adopting that agent. Reversing the migration removes
 the constraint without changing credential rows.
@@ -191,8 +191,9 @@ secret, never a writer token or Django login password. Clients send credentials
 pre-emptively (Nyxmon/httpx BasicAuth does this); 401 responses intentionally do
 not challenge browsers with a Basic login dialog.
 
-The detail view displays metadata as reported and links to full JSON. It does not
-yet calculate upstream update availability, resolve all dependency graphs, ingest
+The detail view displays metadata as reported and links to full JSON. The
+[weekly version comparison](#weekly-version-comparison) has its own page. The
+detail view does not resolve all dependency graphs, ingest
 large CycloneDX artifacts separately, or provide a Grafana inventory dashboard.
 Those remain integration work; existing manual ops-control reports are retained.
 
@@ -240,8 +241,9 @@ new and duplicate deliveries, wrong content types, the disabled monitor credenti
 and invalid freshness settings.
 
 Pilot follow-up: host
-revocation and freshness policy editing currently use Django ORM administration;
-a complete operator CLI is not included in this checkpoint.
+revocation needs the ORM in a Django shell, because the admin has no inventory pages.
+The freshness policy is set with `create_inventory_credential --rotate
+--warning-after-seconds N` (or `--intermittent`), which also rotates the credential.
 
 Final Claude Code Opus review: the ingest-loading warning was fixed and the repair
 was re-reviewed. Round 2 contains only two advisory suggestions about possible
@@ -715,7 +717,7 @@ keeps its own receive/observation timestamps. Rendering is read-only.
 
 ### Freshness setting admission
 
-`--warning-after-seconds` and the InventoryHost model/admin accept 60 through
+`--warning-after-seconds` and the InventoryHost model validators accept 60 through
 2,147,483,647 seconds inclusive, the portable PositiveIntegerField range. Invalid
 CLI values fail before any database query, credential retirement or secret output.
 Rotation without the option preserves the existing policy. Migration 0016 records

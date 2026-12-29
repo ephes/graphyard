@@ -174,13 +174,13 @@ For Grafana in the Procfile stack:
 - datasources `Graphyard InfluxDB` (InfluxQL) and `Graphyard InfluxDB (Flux)`
   are auto-provisioned; the Flux one (used by `Graphyard Room Climate`) needs
   a read token of a local InfluxDB 2 in `GRAPHYARD_INFLUX_FLUX_TOKEN` in the
-  shell that runs `just dev` (Procfile passes it on; InfluxDB 3 has no Flux).
+  shell that runs `just dev` (`scripts/dev_grafana.py` passes it on; InfluxDB 3 has no Flux).
   It is provisioned for organization `graphyard` and bucket `graphyard`
-  (`GRAPHYARD_INFLUX_DB` in the Procfile), so set up the local InfluxDB 2
+  (`GRAPHYARD_INFLUX_DB` in `scripts/dev_grafana.py`), so set up the local InfluxDB 2
   with those names for Room Climate
 - dashboard folders are auto-provisioned from filesystem structure:
   - folder `overview` with dashboard title `Graphyard Overview`
-  - folder `host-infrastructure` with dashboard titles `Fractal`, `Macmini`, `Marina`, `Production`, and `Staging`
+  - folder `host-infrastructure` with dashboard titles `Fractal`, `Macmini`, `Marina`, `Production`, `Staging`, and `Studio`
   - folder `room-climate` with dashboard title `Graphyard Room Climate`
   - folder `device-network` with dashboard titles `FRITZ!Box 7590 AX` and `USW Pro XG 8 PoE`
   - folder `service-http` with dashboard title `Graphyard HTTP Page Probes`
@@ -1231,7 +1231,7 @@ above (same summary lines and exit codes, settings from the process
 environment only). The Rust agent has been the production agent on macmini
 since 2026-10-23 (release 0.2.0, cutover after a 24 h shadow run); release
 0.3.0 replaced 0.2.0 there on 2026-11-12. The Python command above
-stays installed as the rollback target until its retirement 30 days later. Release archives of the Rust binary are
+stays installed as the rollback target until its retirement (slice S15b). Release archives of the Rust binary are
 built and published locally by `agent-rs/scripts/local_release.py` (`just rs-release`,
 `just rs-release-publish`) as `agent-rs-v<version>` releases; the first is
 [`agent-rs-v0.1.0`](https://github.com/ephes/graphyard/releases/tag/agent-rs-v0.1.0),
@@ -1387,7 +1387,8 @@ uv run --frozen python src/django/manage.py makemigrations --check --dry-run --s
 `just rs-test`); they need the pinned Rust toolchain (`agent-rs/README.md`).
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the same lint, typecheck and test
-commands on every push and pull request. The `python` job also runs Django
+commands, but only when started by hand (`workflow_dispatch`), not on a push or pull
+request. The `python` job also runs Django
 system and missing-migration checks; the Rust agent has its own `rust` job,
 including `cargo deny`. The Python/Rust parity harness runs as `just rs-parity`
 in the `parity` job. These checks need no secrets or InfluxDB.

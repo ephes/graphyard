@@ -460,7 +460,8 @@ An oversized, truncated or timed-out 404 is a query failure. Condition evaluatio
 continues to report a failed query safely and preserves the last known value.
 Python uses httpx streaming with the Influx library's annotated CSV parser and
 point serializer; Rust uses reqwest streaming. Both retain existing request
-payloads and authentication. HTTP request log lines now include v2 transfers.
+payloads and authentication. Successful transfers are not logged;
+the Rust agent logs one line per failed HTTP response.
 
 Before parsing Flux tables, Python caps the expanded result at 100,000 records,
 500,000 cells and 16 MiB. Each cell counts 64 bytes plus the UTF-8 size of its
