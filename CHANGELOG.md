@@ -8,6 +8,9 @@
   was therefore not yet due in the next matching one and ran one sweep late: with
   60-second sweeps a 60-second collector ran every 120 seconds and a 300-second
   collector every 360. The next run now counts from the start of the sweep.
+  Both times are whole seconds, so a sweep can still be missed now and then when
+  sweeps start right at a second boundary: within about a millisecond for the
+  Rust agent, up to 0.2 seconds before it for the Python fallback.
   Present since collectors claim their slot (agent-rs 0.3.0). No migration. The
   Rust agent needs a new release.
 
@@ -17,9 +20,9 @@
 
 - `POST /v1/metrics` needs about half the CPU time (local measurement: 50 values
   8.9 to 5.0 ms, 500 values 30 to 17 ms). Each value is checked and normalized
-  once instead of three times, and InfluxDB requests share one TLS context
-  instead of loading the CA bundle every time. A changed CA bundle takes effect
-  after a restart.
+  once instead of three times, and InfluxDB writes and Flux queries share one TLS
+  context instead of loading the CA bundle every time (SQL queries still do). A
+  changed CA bundle takes effect after a restart.
 
 - `GET /v1/health` reports when the health export receiver last stored an export:
   `components.health_export` with `last_success` and `age_seconds`, nothing else.

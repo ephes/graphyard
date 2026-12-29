@@ -612,7 +612,9 @@ renewal ownership cancels the outstanding collector; a store failure fails the
 run. A crash or dropped run stops renewal, making the row eligible at its last
 persisted lease expiry. Successful and failed attempts schedule the next regular
 interval from the start of the sweep that ran them, so a spec that starts late in a
-sweep is still due in the sweep one interval later. No database lock spans network I/O.
+sweep is still due in the sweep one interval later. Times are whole seconds: if
+sweeps start right at a second boundary, small timer jitter can still delay a run by
+one sweep now and then (mainly in the Python agent, whose loop wakes up to 0.2 s late). No database lock spans network I/O.
 A Rust scheduled run checks the deadline after obtaining an exclusive SQLite
 lock for renewal and for completion, so no reader can delay the commit past it. At the deadline, renewal cancels the
 outstanding collector and completion leaves the previous result intact. In both
